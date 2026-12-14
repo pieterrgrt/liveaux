@@ -1,5 +1,5 @@
 import random
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from itertools import groupby
 
 from django.conf import settings
@@ -593,15 +593,22 @@ def discover(request):
     )
 
 
+def _log_moment(entry):
+    """When a log entry happened; a free entry without a time counts from the start of its day."""
+    if entry.event:
+        return entry.event.starts_at
+    return timezone.make_aware(datetime.combine(entry.date, time.min))
+
+
 def _diary(owner, year=None):
     """Plays and visits to events, newest first, as (month, rows)."""
     plays = owner.plays.select_related("item", "episode")
     log_entries = owner.log_entries.select_related("event__venue", "event__category")
     if year:
         plays = plays.filter(played_at__year=year)
-        log_entries = log_entries.filter(event__starts_at__year=year)
+        log_entries = log_entries.filter(Q(event__starts_at__year=year) | Q(event__isnull=True, date__year=year))
     rows = [{"kind": "play", "when": p.played_at, "play": p} for p in plays[:500]]
-    rows += [{"kind": "event", "when": e.event.starts_at, "entry": e} for e in log_entries[:500]]
+    rows += [{"kind": "event", "when": _log_moment(e), "entry": e} for e in log_entries[:500]]
     rows.sort(key=lambda r: r["when"], reverse=True)
     for row in rows:
         row["local"] = timezone.localtime(row["when"])

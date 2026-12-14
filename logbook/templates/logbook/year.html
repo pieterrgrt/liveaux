@@ -50,8 +50,8 @@
   <section class="month">
     <h2 class="month-heading">Most visited venues</h2>
     <ol class="ranking">
-      {% for venue, count in stats.top_venues %}
-        <li><a href="{{ venue.get_absolute_url }}">{{ venue.name }}</a><span class="muted">{{ count }}×</span></li>
+      {% for name, url, count in stats.top_venues %}
+        <li>{% if url %}<a href="{{ url }}">{{ name }}</a>{% else %}{{ name }}{% endif %}<span class="muted">{{ count }}×</span></li>
       {% endfor %}
     </ol>
   </section>

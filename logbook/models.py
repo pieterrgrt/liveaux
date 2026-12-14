@@ -1,18 +1,30 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Coalesce, TruncDate
 from django.urls import reverse
+from django.utils import timezone
 
 from events.models import Event
 
 
 class LogEntry(models.Model):
-    """A show someone went to. Private unless the user makes their log public."""
+    """A show someone went to. Private unless the user makes their log public.
+
+    Either it points at an event in the agenda, or it is a free entry with its own title and date
+    (an evening out that isn't in the agenda).
+    """
 
     RATING_CHOICES = [(n, str(n)) for n in range(10, 0, -1)]
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="log_entries")
-    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="log_entries")
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="log_entries", null=True, blank=True)
+    # A free entry, without an event.
+    title = models.CharField(max_length=200, blank=True, help_text="What or who you saw.")
+    venue_name = models.CharField("venue", max_length=200, blank=True)
+    city_name = models.CharField("city", max_length=100, blank=True)
+    date = models.DateField(null=True, blank=True)
     rating = models.PositiveSmallIntegerField(
         choices=RATING_CHOICES,
         null=True,
@@ -25,12 +37,38 @@ class LogEntry(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-event__starts_at"]
+        # Newest first: the day of the event, or the date of a free entry.
+        ordering = [Coalesce(TruncDate("event__starts_at"), "date").desc(), "-created_at"]
         verbose_name_plural = "log entries"
         constraints = [models.UniqueConstraint(fields=["user", "event"], name="unique_log_entry")]
 
     def __str__(self):
-        return f"{self.user} at {self.event}"
+        return f"{self.user} at {self.event or self.title}"
+
+    def clean(self):
+        if self.event_id is None and not (self.title and self.date):
+            raise ValidationError("A log entry needs an event, or a title and a date.")
+
+    @property
+    def is_free(self):
+        return self.event_id is None
+
+    @property
+    def display_title(self):
+        return self.event.title if self.event else self.title
+
+    @property
+    def display_venue(self):
+        return self.event.venue.name if self.event else self.venue_name
+
+    @property
+    def display_city(self):
+        return str(self.event.venue.city) if self.event else self.city_name
+
+    @property
+    def day(self):
+        """The local date of the show."""
+        return timezone.localtime(self.event.starts_at).date() if self.event else self.date
 
     def get_edit_url(self):
         return reverse("logbook:edit", args=[self.pk])
