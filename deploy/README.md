@@ -20,11 +20,12 @@ stuurt `liveaux.eu` door naar die poort en regelt HTTPS.
    Secret key maken: `openssl rand -base64 48`
 3. **Webserver:** voeg `deploy/Caddyfile.example` of `deploy/nginx.conf.example` toe
    aan de bestaande config en herlaad.
-4. **Admin-account en voorbeelddata:**
+4. **Admin-account:**
    ```bash
    docker compose exec web python manage.py createsuperuser
-   docker compose exec web python manage.py loaddata berlin_events
    ```
+   Laad op de server géén voorbeelddata (`berlin_events`): dat programma is verzonnen, en de agenda
+   bestaat alleen uit wat zalen, organisatoren en artiesten zelf invoeren of via `/submit/` insturen.
 
 ## Nieuwe versie live zetten
 
