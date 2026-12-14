@@ -2,7 +2,7 @@
 
 liveaux heeft twee helften:
 
-- **Out** – alles wat er te doen is in de stad (Berlijn en Hamburg): concerten, clubavonden, tentoonstellingen,
+- **Out** – alles wat er te doen is in de stad (voor nu alleen Berlijn): concerten, clubavonden, tentoonstellingen,
   films, theater, dans, comedy, lezingen en meer. Met een persoonlijk logboek van waar je bent geweest.
 - **In** – een persoonlijke bibliotheek van wat je thuis kijkt, leest, speelt en luistert: films, series, anime,
   boeken, comics, manga, games, bordspellen, albums en podcasts. Een eigen versie van
@@ -19,7 +19,7 @@ Vereist [uv](https://docs.astral.sh/uv/).
 uv sync                                      # virtualenv + Django installeren
 uv run python manage.py migrate              # tabellen aanmaken
 uv run python manage.py createsuperuser      # admin-account
-uv run python manage.py loaddata berlin_events hamburg_events   # optioneel: voorbeeldzalen en -evenementen
+uv run python manage.py loaddata berlin_events   # optioneel: voorbeeldzalen en -evenementen
 uv run python manage.py runserver
 ```
 
@@ -194,7 +194,7 @@ Moderatie:
 ## Steden
 
 Steden beheer je in de admin (*Cities*). Elke zaal hoort bij een stad. De weekpagina's staan op
-`/week/<stad>/`, bijvoorbeeld `/week/hamburg/`.
+`/week/<stad>/`, bijvoorbeeld `/week/berlin/`. Voor nu staat alleen Berlijn erin.
 
 ## Evenementen indienen door zalen
 
@@ -220,7 +220,7 @@ gemaild worden, zet dan `DJANGO_ADMIN_EMAILS`.
   en de API (`views_api.py`)
 - `config/views.py` – de voorpagina
 - `templates/` – gedeelde layout en de opgemaakte inlogpagina's van allauth
-- `events/fixtures/` – voorbeelddata: echte zalen in Berlijn en Hamburg, verzonnen programma
+- `events/fixtures/` – voorbeelddata: echte zalen in Berlijn, verzonnen programma
 
 ## Online zetten (productie)
 
