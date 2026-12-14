@@ -56,6 +56,41 @@ class LogbookTests(TestCase):
         self.client.post(reverse("logbook:delete", args=[entry.pk]))
         self.assertFalse(LogEntry.objects.exists())
 
+    def test_log_without_event(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Friend's band", "venue_name": "Kneipe Eck", "city_name": "Berlin", "date": yesterday.isoformat(), "rating": "8", "note": ""},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry = LogEntry.objects.get()
+        self.assertIsNone(entry.event)
+        self.assertEqual((entry.title, entry.day, entry.rating), ("Friend's band", yesterday, 8))
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertContains(page, "Friend&#x27;s band")
+        self.assertContains(page, "Kneipe Eck · Berlin")
+        # Editing uses the same free form; deleting works too.
+        self.client.post(entry.get_edit_url(), {"title": "Friend's band", "date": yesterday.isoformat(), "rating": "9"})
+        entry.refresh_from_db()
+        self.assertEqual((entry.rating, entry.venue_name), (9, ""))
+        self.client.post(reverse("logbook:delete", args=[entry.pk]))
+        self.assertFalse(LogEntry.objects.exists())
+
+    def test_free_entry_needs_title_and_past_date(self):
+        tomorrow = timezone.localdate() + timedelta(days=1)
+        self.client.post(reverse("logbook:add"), {"title": "", "date": "2025-01-01"})
+        self.client.post(reverse("logbook:add"), {"title": "Soon", "date": tomorrow.isoformat()})
+        self.assertFalse(LogEntry.objects.exists())
+        self.assertEqual(self.client.get(reverse("logbook:add")).status_code, 200)
+
+    def test_free_and_event_entries_sorted_together(self):
+        LogEntry.objects.create(user=self.fan, event=self.past)
+        LogEntry.objects.create(user=self.fan, title="Older", date=timezone.localdate() - timedelta(days=30))
+        LogEntry.objects.create(user=self.fan, title="Newest", date=timezone.localdate())
+        titles = [e.display_title for e in self.client.get(reverse("logbook:mine")).context["entries"]]
+        self.assertEqual(titles, ["Newest", "Punk Night", "Older"])
+        self.assertEqual([e.display_title for e in self.fan.log_entries.all()[:2]], ["Newest", "Punk Night"])
+
     def test_rating_must_be_1_to_10(self):
         entry = LogEntry.objects.create(user=self.fan, event=self.past)
         self.client.post(entry.get_edit_url(), {"rating": "11", "note": ""})
@@ -136,13 +171,28 @@ class YearTests(TestCase):
         self.assertEqual(stats["city_count"], 2)
         self.assertEqual(stats["average_rating"], 8.0)
         self.assertEqual([(c.slug, n) for c, n in stats["categories"]], [("music", 4)])
-        self.assertEqual(stats["top_venues"][0][0].name, "SO36")
+        self.assertEqual(stats["top_venues"][0][0], "SO36")
         self.assertEqual(stats["top_artists"][0][1], 4)
         self.assertEqual([e.event.title for e in stats["best"]], ["Four", "One", "Two"])
         self.assertEqual(stats["months"][2]["count"], 2)
         self.assertEqual(stats["months"][2]["percent"], 100)
         self.assertNotContains(response, "Other year")
         self.assertContains(response, 'href="/me/log/2024/"')
+
+    def test_year_overview_with_free_entries(self):
+        LogEntry.objects.create(user=self.fan, title="House party", venue_name="SO36", city_name="Berlin", date=datetime(2025, 3, 2).date(), rating=4)
+        LogEntry.objects.create(user=self.fan, title="Lisbon gig", venue_name="Musicbox", city_name="Lisboa", date=datetime(2025, 8, 9).date())
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        stats = response.context["stats"]
+        self.assertEqual(stats["count"], 6)
+        self.assertEqual(stats["venue_count"], 4)
+        self.assertEqual(stats["city_count"], 3)
+        name, url, count = stats["top_venues"][0]
+        self.assertEqual((name, count), ("SO36", 3))
+        self.assertTrue(url)  # links to the venue page, also when a free entry counts with it
+        self.assertEqual(stats["months"][2]["count"], 3)
+        self.assertContains(response, "Lisbon gig")
 
     def test_empty_year(self):
         self.client.force_login(self.fan)

@@ -1,16 +1,21 @@
 <li class="row">
   <div class="row-date">
-    <span class="day">{{ entry.event.starts_at|date:"d" }}</span>
-    <span class="weekday">{{ entry.event.starts_at|date:"M" }}</span>
+    <span class="day">{{ entry.day|date:"d" }}</span>
+    <span class="weekday">{{ entry.day|date:"M" }}</span>
   </div>
   <div class="row-main">
-    <span class="tag{% if out %} tag-live{% endif %}">{% if out %}Live · {% endif %}{{ entry.event.category.name }}</span>
-    <h3 class="row-title"><a href="{{ entry.event.get_absolute_url }}">{{ entry.event.title }}</a></h3>
-    <p class="row-sub">{{ entry.event.venue.name }} · {{ entry.event.venue.city }}</p>
+    {% if entry.event %}
+      <span class="tag{% if out %} tag-live{% endif %}">{% if out %}Live · {% endif %}{{ entry.event.category.name }}</span>
+      <h3 class="row-title"><a href="{{ entry.event.get_absolute_url }}">{{ entry.event.title }}</a></h3>
+    {% else %}
+      {% if out %}<span class="tag tag-live">Live</span>{% endif %}
+      <h3 class="row-title">{{ entry.title }}</h3>
+    {% endif %}
+    {% if entry.display_venue or entry.display_city %}<p class="row-sub">{{ entry.display_venue }}{% if entry.display_venue and entry.display_city %} · {% endif %}{{ entry.display_city }}</p>{% endif %}
     {% if entry.note %}<p class="row-note">{{ entry.note }}</p>{% endif %}
   </div>
   <div class="row-end">
     {% if entry.rating %}<span class="rating">{{ entry.rating }}<span>/10</span></span>{% endif %}
-    {% if is_own %}<a class="link-button" href="{{ entry.get_edit_url }}">Edit</a>{% else %}<span class="arrow" aria-hidden="true">→</span>{% endif %}
+    {% if is_own %}<a class="link-button" href="{{ entry.get_edit_url }}">Edit</a>{% elif entry.event %}<span class="arrow" aria-hidden="true">→</span>{% endif %}
   </div>
 </li>

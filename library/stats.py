@@ -40,16 +40,17 @@ def hours(minutes):
 
 def compute(user, year=None):
     plays = list(user.plays.select_related("item", "episode"))
-    log_entries = list(user.log_entries.select_related("event__category"))
+    log_entries = list(user.log_entries.select_related("event__category", "event__venue"))
     for play in plays:
         play.local = timezone.localtime(play.played_at)
     for entry in log_entries:
-        entry.local = timezone.localtime(entry.event.starts_at)
+        # A free log entry (no event) has a date but no time.
+        entry.local = timezone.localtime(entry.event.starts_at) if entry.event else None
 
-    years = sorted({p.local.year for p in plays} | {e.local.year for e in log_entries}, reverse=True)
+    years = sorted({p.local.year for p in plays} | {e.day.year for e in log_entries}, reverse=True)
     if year:
         plays = [p for p in plays if p.local.year == year]
-        log_entries = [e for e in log_entries if e.local.year == year]
+        log_entries = [e for e in log_entries if e.day.year == year]
 
     minutes_by_type = Counter()
     plays_by_type = Counter()
@@ -73,10 +74,11 @@ def compute(user, year=None):
         for t in sorted(types, key=lambda t: (-minutes_by_type[t], -plays_by_type[t]))
     ]
 
-    moments = [p.local for p in plays] + [e.local for e in log_entries]
-    weekdays = Counter(m.weekday() for m in moments)
+    moments = [p.local for p in plays] + [e.local for e in log_entries if e.local]
+    days = [p.local.date() for p in plays] + [e.day for e in log_entries]
+    weekdays = Counter(d.weekday() for d in days)
     hours_of_day = Counter(m.hour for m in moments)
-    active_days = {m.date() for m in moments}
+    active_days = set(days)
     current, longest = streaks(active_days)
 
     entries = user.library_entries.select_related("item")
@@ -89,14 +91,14 @@ def compute(user, year=None):
     )
     items_seen = {p.item for p in plays}
 
-    months = Counter(m.month for m in moments)
+    months = Counter(d.month for d in days)
     per_year = defaultdict(lambda: {"plays": 0, "minutes": 0, "events": 0})
     for play in user.plays.select_related("item"):
         row = per_year[timezone.localtime(play.played_at).year]
         row["plays"] += 1
         row["minutes"] += play.minutes or 0
     for entry in user.log_entries.select_related("event"):
-        per_year[timezone.localtime(entry.event.starts_at).year]["events"] += 1
+        per_year[entry.day.year]["events"] += 1
 
     return {
         "year": year,
@@ -106,7 +108,7 @@ def compute(user, year=None):
         "titles": len(items_seen),
         "completed": len(completed),
         "events": len(log_entries),
-        "venues": len({e.event.venue_id for e in log_entries}),
+        "venues": len({e.display_venue.casefold() for e in log_entries if e.display_venue}),
         "current_streak": current,
         "longest_streak": longest,
         "active_days": len(active_days),
@@ -116,7 +118,7 @@ def compute(user, year=None):
         "months": _bars(months, range(1, 13), [calendar.month_abbr[m] for m in range(1, 13)]) if year else [],
         "top_genres": genres.most_common(8),
         "top_creators": creators.most_common(8),
-        "out_categories": Counter(e.event.category.name for e in log_entries).most_common(),
+        "out_categories": Counter(e.event.category.name for e in log_entries if e.event).most_common(),
         "best": sorted((e for e in completed if e.score), key=lambda e: (-e.score, e.item.title))[:8],
         "per_year": [
             {"year": y, **row, "hours": hours(row["minutes"])} for y, row in sorted(per_year.items(), reverse=True)

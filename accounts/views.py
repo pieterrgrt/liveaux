@@ -108,10 +108,11 @@ def export_data(request):
         },
         "log": [
             {
-                "event": e.event.title,
-                "category": e.event.category.name,
-                "venue": e.event.venue.name,
-                "date": _local(e.event.starts_at),
+                "event": e.display_title,
+                "category": e.event.category.name if e.event else "",
+                "venue": e.display_venue,
+                "city": e.display_city,
+                "date": _local(e.event.starts_at) if e.event else (e.date.isoformat() if e.date else None),
                 "rating": e.rating,
                 "note": e.note,
                 "logged_at": _local(e.created_at),

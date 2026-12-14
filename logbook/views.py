@@ -6,21 +6,24 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from events.models import Event
 
-from .forms import LogEntryForm
+from .forms import FreeLogEntryForm, LogEntryForm
 from .models import LogEntry
 
 
 def _entries(user):
-    """The user's log entries, each with `year`: the local year of the event."""
+    """The user's log entries, newest first, each with `year`: the local year of the show."""
     entries = list(user.log_entries.select_related("event__venue__city", "event__category").prefetch_related("event__artists"))
     for entry in entries:
-        entry.year = timezone.localtime(entry.event.starts_at).year
+        entry.year = entry.day.year
     return entries
+
+
+def _sort_key(entry):
+    return (entry.day, entry.event.starts_at if entry.event else entry.created_at)
 
 
 def _years(entries):
@@ -42,9 +45,21 @@ def attended(request, pk):
 
 
 @login_required
+def add(request):
+    """Log an evening out that isn't in the agenda."""
+    form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user))
+    if request.method == "POST" and form.is_valid():
+        entry = form.save()
+        messages.success(request, f"{entry.title} is in your log.")
+        return redirect("logbook:mine")
+    return render(request, "logbook/entry_form.html", {"form": form, "entry": None})
+
+
+@login_required
 def edit(request, pk):
     entry = get_object_or_404(LogEntry.objects.select_related("event__venue"), pk=pk, user=request.user)
-    form = LogEntryForm(request.POST or None, instance=entry)
+    form_class = FreeLogEntryForm if entry.is_free else LogEntryForm
+    form = form_class(request.POST or None, instance=entry)
     if request.method == "POST" and form.is_valid():
         form.save()
         messages.success(request, "Saved.")
@@ -57,7 +72,7 @@ def edit(request, pk):
 def delete(request, pk):
     entry = get_object_or_404(LogEntry, pk=pk, user=request.user)
     entry.delete()
-    messages.success(request, f"{entry.event.title} is removed from your log.")
+    messages.success(request, f"{entry.display_title} is removed from your log.")
     return redirect("logbook:mine")
 
 
@@ -91,22 +106,24 @@ def public(request, pk):
 
 def year_stats(entries):
     """Numbers for a year overview. `entries` are LogEntry objects from one year."""
-    venues = Counter(e.event.venue for e in entries)
-    categories = Counter(e.event.category for e in entries)
-    cities = Counter(e.event.venue.city for e in entries)
-    artists = Counter(artist for e in entries for artist in e.event.artists.all())
+    # Venues and cities count by name, so a free entry at a venue in the agenda counts with it.
+    venues = Counter(e.display_venue for e in entries if e.display_venue)
+    venue_links = {e.event.venue.name: e.event.venue.get_absolute_url() for e in entries if e.event}
+    categories = Counter(e.event.category for e in entries if e.event)
+    cities = Counter(e.display_city.casefold() for e in entries if e.display_city)
+    artists = Counter(artist for e in entries if e.event for artist in e.event.artists.all())
     ratings = [e.rating for e in entries if e.rating]
-    months = Counter(timezone.localtime(e.event.starts_at).month for e in entries)
+    months = Counter(e.day.month for e in entries)
     busiest = max(months.values(), default=0)
     return {
         "count": len(entries),
         "venue_count": len(venues),
         "city_count": len(cities),
-        "top_venues": venues.most_common(5),
+        "top_venues": [(name, venue_links.get(name), count) for name, count in venues.most_common(5)],
         "categories": categories.most_common(),
         "top_artists": artists.most_common(5),
         "average_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
-        "best": sorted((e for e in entries if e.rating), key=lambda e: (-e.rating, e.event.starts_at))[:5],
+        "best": sorted((e for e in entries if e.rating), key=lambda e: (-e.rating, _sort_key(e)))[:5],
         "months": [
             {
                 "number": m,
@@ -116,8 +133,8 @@ def year_stats(entries):
             }
             for m in range(1, 13)
         ],
-        "first": min(entries, key=lambda e: e.event.starts_at, default=None),
-        "latest": max(entries, key=lambda e: e.event.starts_at, default=None),
+        "first": min(entries, key=_sort_key, default=None),
+        "latest": max(entries, key=_sort_key, default=None),
     }
 
 
@@ -133,7 +150,7 @@ def _year_page(request, owner, year, is_own):
             "owner": owner,
             "year": year,
             "years": _years(all_entries),
-            "entries": sorted(entries, key=lambda e: e.event.starts_at),
+            "entries": sorted(entries, key=_sort_key),
             "stats": year_stats(entries),
             "is_own": is_own,
         },

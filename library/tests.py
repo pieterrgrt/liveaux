@@ -338,6 +338,13 @@ class CalendarAndStatsTests(LibraryTestCase):
         self.assertContains(response, "Celine Song")
         self.assertContains(self.client.get(reverse("library:diary")), "Punk")
 
+        # A free log entry (no event, no time) counts as an evening out too.
+        LogEntry.objects.create(user=self.user, title="House show", venue_name="Kitchen", date=timezone.localdate() - timedelta(days=3))
+        data = stats.compute(self.user)
+        self.assertEqual((data["events"], data["venues"]), (2, 2))
+        self.assertContains(self.client.get(reverse("library:diary")), "House show")
+        self.assertContains(self.client.get(reverse("library:stats")), "Celine Song")
+
 
 class ImportExportTests(LibraryTestCase):
     def upload(self, text, name="data.csv"):

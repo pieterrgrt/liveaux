@@ -1,27 +1,39 @@
 {% extends "base.html" %}
 
-{% block title %}{{ entry.event.title }} — My log — liveaux{% endblock %}
+{% block title %}{% if entry %}{{ entry.display_title }}{% else %}Add to your log{% endif %} — My log — liveaux{% endblock %}
 {% block main_class %}narrow{% endblock %}
 
 {% block content %}
 <a class="back" href="{% url 'logbook:mine' %}">Your log</a>
 <header class="page-head">
-  <p class="eyebrow">You were there</p>
-  <h1>{{ entry.event.title }}</h1>
-  <p class="page-meta">{{ entry.event.venue.name }} · {{ entry.event.starts_at|date:"l j F Y" }}</p>
+  {% if not entry %}
+    <p class="eyebrow">Your log</p>
+    <h1>Add something you went to</h1>
+    <p class="page-meta">For an evening out that isn't in the agenda.</p>
+  {% elif entry.event %}
+    <p class="eyebrow">You were there</p>
+    <h1>{{ entry.event.title }}</h1>
+    <p class="page-meta">{{ entry.event.venue.name }} · {{ entry.event.starts_at|date:"l j F Y" }}</p>
+  {% else %}
+    <p class="eyebrow">You were there</p>
+    <h1>{{ entry.title }}</h1>
+    <p class="page-meta">{% if entry.venue_name %}{{ entry.venue_name }} · {% endif %}{{ entry.date|date:"l j F Y" }}</p>
+  {% endif %}
 </header>
 
 <form class="form" method="post">
   {% csrf_token %}
   {% include "_form_fields.html" %}
   <div class="form-actions">
-    <button type="submit" class="button">Save</button>
-    <a class="link-button" href="{{ entry.event.get_absolute_url }}">View event</a>
+    <button type="submit" class="button">{% if entry %}Save{% else %}Add to my log{% endif %}</button>
+    {% if entry.event %}<a class="link-button" href="{{ entry.event.get_absolute_url }}">View event</a>{% endif %}
   </div>
 </form>
 
+{% if entry %}
 <form method="post" action="{% url 'logbook:delete' entry.pk %}" class="danger-zone">
   {% csrf_token %}
   <button type="submit" class="link-button danger">Remove from my log</button>
 </form>
+{% endif %}
 {% endblock %}
