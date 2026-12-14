@@ -19,7 +19,7 @@ Vereist [uv](https://docs.astral.sh/uv/).
 uv sync                                      # virtualenv + Django installeren
 uv run python manage.py migrate              # tabellen aanmaken
 uv run python manage.py createsuperuser      # admin-account
-uv run python manage.py loaddata berlin_events   # optioneel: voorbeeldzalen en -evenementen
+uv run python manage.py loaddata berlin_events   # optioneel, alleen lokaal: voorbeeldzalen en verzonnen evenementen
 uv run python manage.py runserver
 ```
 
