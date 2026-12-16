@@ -80,8 +80,69 @@ class CommentForm(NameMixin, forms.ModelForm):
 
 
 class ReportForm(forms.ModelForm):
+    """Art. 16(2) DSA: why, who reports it, and that it is in good faith. The page itself says what it is about."""
+
+    good_faith = forms.BooleanField(label="As far as I know, this report is accurate and complete, and I make it in good faith.")
+
     class Meta:
         model = Report
-        fields = ["reason"]
-        widgets = {"reason": forms.Textarea(attrs={"rows": 3, "maxlength": 500})}
-        labels = {"reason": "What's wrong with it?"}
+        fields = ["reason", "reporter_name", "reporter_email", "good_faith"]
+        widgets = {
+            "reason": forms.Textarea(attrs={"rows": 3, "maxlength": 500}),
+            "reporter_name": forms.TextInput(attrs={"autocomplete": "name"}),
+            "reporter_email": forms.EmailInput(attrs={"autocomplete": "email"}),
+        }
+        labels = {
+            "reason": "What's wrong with it?",
+            "reporter_name": "Your name",
+            "reporter_email": "Your email address",
+        }
+        help_texts = {
+            "reason": "Say what it is and why you think it's illegal.",
+            "reporter_email": "Only to tell you what we decide. Never shown on liveaux.",
+        }
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["reason"].required = True
+        self.without_account = not user.is_authenticated
+        if self.without_account:
+            # Art. 16(2)(c): nobody has to say who they are to report sexual abuse of children.
+            self.fields["is_child_abuse"] = forms.BooleanField(
+                label="This is about sexual abuse of children. You can leave out your name and email address.",
+                required=False,
+            )
+            # Checked in clean(): needed, unless the box above is ticked. So not "optional" on the page.
+            self.fields["reporter_name"].needed_unless = self.fields["reporter_email"].needed_unless = "is_child_abuse"
+            # People don't see this field; programs that fill in every field do.
+            self.fields["website"] = forms.CharField(required=False)
+            self.order_fields(["reason", "is_child_abuse", "reporter_name", "reporter_email", "good_faith"])
+        else:
+            del self.fields["reporter_name"], self.fields["reporter_email"]
+
+    def shown_fields(self):
+        return [field for field in self.visible_fields() if field.name != "website"]
+
+    @property
+    def looks_automatic(self):
+        return bool(self.cleaned_data.get("website"))
+
+    def clean(self):
+        data = super().clean()
+        if self.without_account and not data.get("is_child_abuse"):
+            for field, question in (("reporter_name", "Fill in your name."), ("reporter_email", "Fill in your email address.")):
+                if not data.get(field) and field not in self.errors:
+                    self.add_error(field, question)
+        return data
+
+
+class DecisionForm(forms.Form):
+    """Why something is hidden. Both go to the person who wrote it (DSA art. 17)."""
+
+    ground = forms.ChoiceField(choices=Report.Ground.choices, label="Why")
+    note = forms.CharField(
+        label="What you saw",
+        max_length=1000,
+        widget=forms.Textarea(attrs={"rows": 3, "maxlength": 1000}),
+        help_text="The facts, in a sentence or two. The writer gets this by email.",
+    )

@@ -30,6 +30,25 @@ def too_fast(user, what):
     return model.objects.filter(**{field: user, "created_at__gte": since}).count() >= limit
 
 
+# Reports without an account, over all visitors together: (how many, per how many seconds).
+# There is no account to count by, and liveaux doesn't store who visits.
+ANONYMOUS_REPORTS = (30, 3600)
+
+
+def too_many_anonymous_reports(email):
+    """True when this address, or everyone without an account together, has reported a lot lately."""
+    limits = getattr(settings, "SOCIAL_LIMITS", {})
+    limit, seconds = limits.get("anonymous_report", ANONYMOUS_REPORTS)
+    since = timezone.now() - timedelta(seconds=seconds)
+    recent = Report.objects.filter(reporter=None, created_at__gte=since)
+    if recent.count() >= limit:
+        return True
+    limit, seconds = limits.get("report", DEFAULT_LIMITS["report"])
+    since = timezone.now() - timedelta(seconds=seconds)
+    same = Report.objects.filter(reporter=None, reporter_email__iexact=email, created_at__gte=since)
+    return bool(email) and same.count() >= limit
+
+
 def kind_of(target):
     return "item" if isinstance(target, Item) else "event"
 

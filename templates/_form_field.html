@@ -1,6 +1,6 @@
 <div class="field{% if field.errors %} field-error{% endif %}">
-  <label for="{{ field.id_for_label }}">{{ field.label }}{% if not field.field.required %} <span class="optional">optional</span>{% endif %}</label>
+  <label for="{{ field.id_for_label }}">{{ field.label }}{% if not field.field.required and not field.field.needed_unless %} <span class="optional">optional</span>{% endif %}</label>
   {{ field }}
-  {% if field.help_text %}<p class="help">{{ field.help_text }}</p>{% endif %}
+  {% if field.help_text %}<p class="help" id="{{ field.id_for_label }}_helptext">{{ field.help_text }}</p>{% endif %}
   {% for error in field.errors %}<p class="error">{{ error }}</p>{% endfor %}
 </div>

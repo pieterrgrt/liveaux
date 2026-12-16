@@ -1,6 +1,11 @@
+from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.helpers import ActionForm
 from django.core.mail import send_mail
 from django.urls import reverse
+
+from social import moderation
+from social.admin import DecisionActionForm, hide_selected, show_selected
 
 from .models import (
     Artist,
@@ -75,17 +80,27 @@ class ArtistAdmin(admin.ModelAdmin):
 
 @admin.register(Event)
 class EventAdmin(admin.ModelAdmin):
-    list_display = ["title", "category", "venue", "starts_at", "ends_at", "price"]
-    list_filter = ["category", "venue__city", "venue"]
+    list_display = ["title", "category", "venue", "starts_at", "ends_at", "price", "is_hidden"]
+    list_filter = ["is_hidden", "category", "venue__city", "venue"]
     search_fields = ["title", "venue__name"]
     date_hierarchy = "starts_at"
     autocomplete_fields = ["venue", "promoter", "artists"]
     exclude = ["saved_by"]
-    readonly_fields = ["created_by"]
+    readonly_fields = ["created_by", "is_hidden"]
+    actions = [hide_selected, show_selected]
+    action_form = DecisionActionForm
 
 
 def _notify(submission, subject, body):
     send_mail(subject, body, None, [submission.submitted_by.email], fail_silently=True)
+
+
+class RejectionActionForm(ActionForm):
+    """Shown next to the action menu: why an event isn't published, sent to who sent it in (DSA art. 17)."""
+
+    ground = forms.ChoiceField(
+        choices=[("", "Why, when rejecting"), *EventSubmission.Ground.choices], required=False, label="Why"
+    )
 
 
 @admin.register(EventSubmission)
@@ -94,10 +109,11 @@ class EventSubmissionAdmin(admin.ModelAdmin):
     list_filter = ["status", "category"]
     search_fields = ["title", "venue__name", "new_venue_name", "submitted_by__email"]
     autocomplete_fields = ["venue"]
-    readonly_fields = ["submitted_by", "status", "event", "created_at", "reviewed_at"]
+    readonly_fields = ["submitted_by", "status", "rejection_ground", "event", "created_at", "reviewed_at"]
     actions = ["approve", "reject"]
+    action_form = RejectionActionForm
     fieldsets = [
-        ("Review", {"fields": ["status", "review_note", "event", "submitted_by", "created_at", "reviewed_at"]}),
+        ("Review", {"fields": ["status", "review_note", "rejection_ground", "event", "submitted_by", "created_at", "reviewed_at"]}),
         ("Venue", {"fields": ["venue", "new_venue_name", "new_venue_address", "new_venue_district", "new_venue_city"]}),
         (
             "Event",
@@ -118,14 +134,20 @@ class EventSubmissionAdmin(admin.ModelAdmin):
             approved += 1
         self.message_user(request, f"{approved} submission(s) approved and published.")
 
-    @admin.action(description="Reject selected submissions")
+    @admin.action(description="Reject selected submissions (pick why; the submitter is emailed)")
     def reject(self, request, queryset):
-        rejected = 0
+        ground = request.POST.get("ground")
+        if ground not in EventSubmission.Ground.values:
+            self.message_user(request, "Nothing is rejected yet. Pick why, next to the action.", messages.ERROR)
+            return
+        rejected = told = 0
         for submission in queryset.filter(status=EventSubmission.PENDING).select_related("submitted_by"):
-            submission.reject()
-            body = f"We didn't publish {submission.title}."
-            if submission.review_note:
-                body += f"\n\n{submission.review_note}"
-            _notify(submission, f"About your event {submission.title}", body)
+            if not submission.review_note.strip():
+                self.message_user(
+                    request, f"{submission}: write a review note first. The submitter has to hear why.", messages.ERROR
+                )
+                continue
+            submission.reject(ground=ground)
+            told += moderation.explain_rejection(submission)
             rejected += 1
-        self.message_user(request, f"{rejected} submission(s) rejected.")
+        self.message_user(request, f"{rejected} submission(s) rejected. Submitters emailed: {told} of {rejected}.")

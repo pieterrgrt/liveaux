@@ -137,7 +137,7 @@ def city_week(request, slug):
 
 
 def event_detail(request, pk):
-    event = get_object_or_404(Event.objects.select_related("venue__city", "promoter", "category"), pk=pk)
+    event = get_object_or_404(Event.objects.visible_to(request.user).select_related("venue__city", "promoter", "category"), pk=pk)
     more_at_venue = event.venue.upcoming_events().exclude(pk=event.pk)[:3]
     user = request.user
     is_saved = user.is_authenticated and event.saved_by.filter(pk=user.pk).exists()
@@ -182,7 +182,7 @@ def _back(request, fallback):
 @require_POST
 @login_required
 def toggle_save(request, pk):
-    event = get_object_or_404(Event, pk=pk)
+    event = get_object_or_404(Event.objects.visible_to(request.user), pk=pk)
     if event.saved_by.filter(pk=request.user.pk).exists():
         event.saved_by.remove(request.user)
     else:

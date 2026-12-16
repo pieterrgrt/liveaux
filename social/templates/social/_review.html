@@ -34,7 +34,7 @@
     {% if not full %}<a class="link-button" href="{{ review.get_absolute_url }}#comments">{% if review.comment_count %}{{ review.comment_count }} comment{{ review.comment_count|pluralize }}{% else %}Reply{% endif %}</a>{% endif %}
     {% if not full and review.body|wordcount > 60 %}<a class="link-button" href="{{ review.get_absolute_url }}">Read on</a>{% endif %}
     {% if not compact %}
-      {% if user.is_authenticated and review.user_id != user.pk and not review.is_hidden %}<a class="link-button" href="{% url 'social:report' 'review' review.pk %}">Report</a>{% endif %}
+      {% if review.user_id != user.pk and not review.is_hidden %}<a class="link-button" href="{% url 'social:report' 'review' review.pk %}">Report</a>{% endif %}
       {% if user.is_staff %}
         <form method="post" action="{% url 'social:hide' 'review' review.pk %}">
           {% csrf_token %}

@@ -36,11 +36,11 @@ def _is_staff(user):
 class ReviewQuerySet(models.QuerySet):
     def visible_to(self, user):
         qs = self.filter(_item_is_visible(user))
-        return qs if _is_staff(user) else qs.filter(is_hidden=False)
+        return qs if _is_staff(user) else qs.filter(is_hidden=False).exclude(event__is_hidden=True)
 
     def public(self):
         """For lists anyone can see: nothing hidden, nothing about items added by hand."""
-        return self.filter(_item_is_visible(None), is_hidden=False)
+        return self.filter(_item_is_visible(None), is_hidden=False).exclude(event__is_hidden=True)
 
     def with_numbers(self):
         """Adds the reviewer's score (from their library or log), `like_count` and `comment_count`."""
@@ -162,18 +162,38 @@ class Like(models.Model):
 
 
 class Report(models.Model):
-    """Someone flags a review or comment. Staff hide it or dismiss the report, in the admin."""
+    """Someone flags a review, comment or event, with or without an account (DSA art. 16).
+
+    Staff hide it or dismiss the report, in the admin or on the page; `social.moderation` tells the
+    reporter and the writer what was decided (DSA art. 16(5) and 17).
+    """
 
     class Status(models.TextChoices):
         OPEN = "open", "Open"
         HIDDEN = "hidden", "Hidden"
         DISMISSED = "dismissed", "Dismissed"
 
-    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reports")
+    class Ground(models.TextChoices):
+        # Only the law for now; rules from the terms of use come here once there are terms.
+        ILLEGAL = "illegal", "Illegal content (EU or national law)"
+
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="reports"
+    )
+    # Only for reports without an account, and emptied once the reporter has been told the decision.
+    # The db_defaults keep the previous version of the code working on the new table.
+    reporter_name = models.CharField(max_length=100, blank=True, default="", db_default="")
+    reporter_email = models.EmailField(blank=True, default="", db_default="")
     review = models.ForeignKey(Review, on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
     comment = models.ForeignKey(Comment, on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
     reason = models.CharField(max_length=500, blank=True)
+    good_faith = models.BooleanField(
+        default=False, db_default=False, help_text="The reporter confirmed the report is accurate and in good faith."
+    )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
+    ground = models.CharField(max_length=20, choices=Ground.choices, blank=True, default="", db_default="")
+    decision_note = models.TextField(blank=True, default="", db_default="", help_text="The facts behind the decision; sent to the writer.")
     created_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
     resolved_by = models.ForeignKey(
@@ -183,12 +203,15 @@ class Report(models.Model):
     class Meta:
         ordering = ["-created_at"]
         constraints = [
-            models.CheckConstraint(condition=_exactly_one("review", "comment"), name="report_one_target"),
+            models.CheckConstraint(condition=_exactly_one("review", "comment", "event"), name="report_one_target"),
             models.UniqueConstraint(
                 fields=["reporter", "review"], condition=Q(review__isnull=False), name="unique_review_report"
             ),
             models.UniqueConstraint(
                 fields=["reporter", "comment"], condition=Q(comment__isnull=False), name="unique_comment_report"
+            ),
+            models.UniqueConstraint(
+                fields=["reporter", "event"], condition=Q(event__isnull=False), name="unique_event_report"
             ),
         ]
 
@@ -197,4 +220,9 @@ class Report(models.Model):
 
     @property
     def target(self):
-        return self.review or self.comment
+        return self.review or self.comment or self.event
+
+    @property
+    def contact_email(self):
+        """Where news about this report goes: the account's address, else the one given in the form."""
+        return self.reporter.email if self.reporter else self.reporter_email

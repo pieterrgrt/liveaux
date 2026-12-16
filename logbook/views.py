@@ -14,9 +14,13 @@ from .forms import FreeLogEntryForm, LogEntryForm
 from .models import LogEntry
 
 
-def _entries(user):
-    """The user's log entries, newest first, each with `year`: the local year of the show."""
-    entries = list(user.log_entries.select_related("event__venue__city", "event__category").prefetch_related("event__artists"))
+def _entries(user, is_own=True):
+    """The user's log entries, newest first, each with `year`: the local year of the show.
+
+    Others don't see entries for events that a moderator hid.
+    """
+    entries = user.log_entries if is_own else user.log_entries.exclude(event__is_hidden=True)
+    entries = list(entries.select_related("event__venue__city", "event__category").prefetch_related("event__artists"))
     for entry in entries:
         entry.year = entry.day.year
     return entries
@@ -34,7 +38,7 @@ def _years(entries):
 @require_POST
 @login_required
 def attended(request, pk):
-    event = get_object_or_404(Event, pk=pk)
+    event = get_object_or_404(Event.objects.visible_to(request.user), pk=pk)
     if not event.has_started:
         messages.error(request, "You can add an event to your log once it has started.")
         return redirect(event)
@@ -77,7 +81,7 @@ def delete(request, pk):
 
 
 def _log_page(request, owner, is_own):
-    entries = _entries(owner)
+    entries = _entries(owner, is_own)
     return render(
         request,
         "logbook/log.html",
@@ -139,7 +143,7 @@ def year_stats(entries):
 
 
 def _year_page(request, owner, year, is_own):
-    all_entries = _entries(owner)
+    all_entries = _entries(owner, is_own)
     entries = [e for e in all_entries if e.year == year]
     if not entries and not is_own:
         raise Http404
