@@ -111,7 +111,7 @@ class ReportAdmin(admin.ModelAdmin):
     search_fields = ["reason", "review__body", "comment__body", "event__title", "reporter_email"]
     raw_id_fields = ["reporter", "review", "comment", "event", "resolved_by"]
     readonly_fields = ["status", "ground", "decision_note", "created_at", "resolved_at", "resolved_by", "link"]
-    actions = ["hide_content", "dismiss"]
+    actions = ["hide_content", "dismiss", "erase_reporters"]
     action_form = DecisionActionForm
 
     def get_queryset(self, request):
@@ -155,3 +155,12 @@ class ReportAdmin(admin.ModelAdmin):
     def dismiss(self, request, queryset):
         count = moderation.dismiss(queryset, request.user)
         messages.success(request, f"{count} report{'s' if count != 1 else ''} dismissed.")
+
+    @admin.action(description="Erase the name and address of reporters without an account (settled reports)")
+    def erase_reporters(self, request, queryset):
+        """Normally this happens once they are emailed; this is for when that email could not be sent."""
+        count = (
+            queryset.filter(reporter=None).exclude(status=Report.Status.OPEN).exclude(reporter_email="")
+            .update(reporter_name="", reporter_email="")
+        )
+        messages.success(request, f"{count} erased.")

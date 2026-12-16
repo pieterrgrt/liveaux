@@ -452,6 +452,23 @@ class ReportWithoutAccountTests(SocialTestCase):
                 self.assertContains(response, "Insult")  # what you wrote isn't lost
                 self.assertEqual(Report.objects.count(), 1)
 
+    @override_settings(SOCIAL_LIMITS={"report": (2, 3600)})
+    def test_plus_addresses_count_as_one(self):
+        for n, address in enumerate(("ada@example.com", "ADA+1@example.com", "ada+2@example.com", "adam@example.com")):
+            comment = Comment.objects.create(user=self.other, body=f"Nasty {n}", event=self.past)
+            url = reverse("social:report", args=["comment", comment.pk])
+            self.client.post(url, self.data | {"reporter_email": address})
+        self.assertEqual(
+            set(Report.objects.values_list("reporter_email", flat=True)),
+            {"ada@example.com", "ADA+1@example.com", "adam@example.com"},
+        )
+
+    @override_settings(SOCIAL_LIMITS={"anonymous_report": (1, 3600)})
+    def test_a_flood_does_not_keep_out_child_abuse_reports(self):
+        self.client.post(self.url, self.data)
+        self.client.post(self.url, {"reason": "Abuse", "good_faith": "on", "is_child_abuse": "on"})
+        self.assertEqual(Report.objects.filter(reporter_email="").count(), 1)
+
     def test_what_is_not_public_cannot_be_reported(self):
         private = self.review(self.other, self.diary, body="Dear diary")
         comment = Comment.objects.create(user=self.other, body="Psst", item=self.diary)
@@ -541,6 +558,15 @@ class ReportMailTests(SocialTestCase):
         self.assertContains(response, "could not be emailed")
         self.assertEqual(mail.outbox, [])
         self.assertEqual(Report.objects.get().reporter_email, "ada@example.com")  # still to be told
+        self._erase()
+        self.assertEqual(Report.objects.get().reporter_email, "")
+
+    def _erase(self):
+        self.client.force_login(User.objects.create_superuser("admin@example.com", "pw"))
+        self.client.post(
+            reverse("admin:social_report_changelist"),
+            {"action": "erase_reporters", "_selected_action": list(Report.objects.values_list("pk", flat=True))},
+        )
 
     def test_admin_asks_for_the_facts_before_hiding(self):
         self.client.force_login(User.objects.create_superuser("admin@example.com", "pw"))

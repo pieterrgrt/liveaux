@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from events.models import Event
@@ -35,18 +35,35 @@ def too_fast(user, what):
 ANONYMOUS_REPORTS = (30, 3600)
 
 
+def _same_mailbox(email):
+    """Matches an address whatever its capitals or +tag: ada+1@example.com is ada@example.com."""
+    local, _, domain = email.rpartition("@")
+    local = local.split("+")[0]
+    return Q(reporter_email__iexact=f"{local}@{domain}") | Q(
+        reporter_email__istartswith=f"{local}+", reporter_email__iendswith=f"@{domain}"
+    )
+
+
 def too_many_anonymous_reports(email):
-    """True when this address, or everyone without an account together, has reported a lot lately."""
+    """True when this address, or everyone without an account together, has reported a lot lately.
+
+    Reports without an address (sexual abuse of children) count apart, so that a flood of other
+    reports can't keep them out.
+    """
     limits = getattr(settings, "SOCIAL_LIMITS", {})
-    limit, seconds = limits.get("anonymous_report", ANONYMOUS_REPORTS)
-    since = timezone.now() - timedelta(seconds=seconds)
-    recent = Report.objects.filter(reporter=None, created_at__gte=since)
-    if recent.count() >= limit:
-        return True
-    limit, seconds = limits.get("report", DEFAULT_LIMITS["report"])
-    since = timezone.now() - timedelta(seconds=seconds)
-    same = Report.objects.filter(reporter=None, reporter_email__iexact=email, created_at__gte=since)
-    return bool(email) and same.count() >= limit
+
+    def reached(reports, limit, seconds):
+        return reports.filter(created_at__gte=timezone.now() - timedelta(seconds=seconds)).count() >= limit
+
+    reports = Report.objects.filter(reporter=None)
+    # A settled report may have lost its address; an open one without address never had it.
+    nameless = Q(reporter_email="", status=Report.Status.OPEN)
+    together = limits.get("anonymous_report", ANONYMOUS_REPORTS)
+    if not email:
+        return reached(reports.filter(nameless), *together)
+    return reached(reports.exclude(nameless), *together) or reached(
+        reports.filter(_same_mailbox(email)), *limits.get("report", DEFAULT_LIMITS["report"])
+    )
 
 
 def kind_of(target):
