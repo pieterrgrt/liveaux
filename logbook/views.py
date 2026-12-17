@@ -1,11 +1,15 @@
 import calendar
 from collections import Counter
+from datetime import date
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from events.models import Event
@@ -48,13 +52,35 @@ def attended(request, pk):
     return redirect(entry.get_edit_url())
 
 
+def _valid_past_date(value):
+    """Parse a YYYY-MM-DD date from a query string, ignoring malformed or future dates."""
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    if len(value) != 10 or parsed > timezone.localdate():
+        return None
+    return parsed
+
+
 @login_required
 def add(request):
     """Log an evening out that isn't in the agenda."""
-    form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user))
+    initial = {}
+    if request.method == "GET":
+        initial["venue_name"] = request.GET.get("venue", "")[:200]
+        initial["city_name"] = request.GET.get("city", "")[:100]
+        parsed_date = _valid_past_date(request.GET.get("date", ""))
+        if parsed_date:
+            initial["date"] = parsed_date
+    form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user), initial=initial)
     if request.method == "POST" and form.is_valid():
         entry = form.save()
         messages.success(request, f"{entry.title} is in your log.")
+        if request.POST.get("another"):
+            params = {"date": entry.date.isoformat(), "venue": entry.venue_name, "city": entry.city_name}
+            query = urlencode({key: value for key, value in params.items() if value})
+            return redirect(f"{reverse('logbook:add')}?{query}")
         return redirect("logbook:mine")
     return render(request, "logbook/entry_form.html", {"form": form, "entry": None})
 

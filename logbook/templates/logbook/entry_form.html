@@ -30,6 +30,7 @@
   {% endif %}{% endwith %}
   <div class="form-actions">
     <button type="submit" class="button">{% if entry %}Save{% else %}Add to my log{% endif %}</button>
+    {% if not entry %}<button type="submit" name="another" value="1" class="link-button">Add and log another</button>{% endif %}
     {% if entry.event %}<a class="link-button" href="{{ entry.event.get_absolute_url }}">View event</a>{% endif %}
   </div>
 </form>
