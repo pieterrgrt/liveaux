@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -156,6 +157,106 @@ class LogbookTests(TestCase):
         self.assertContains(self.client.get(reverse("accounts:dashboard")), "Were you there?")
         LogEntry.objects.create(user=self.fan, event=self.past)
         self.assertNotContains(self.client.get(reverse("accounts:dashboard")), "Were you there?")
+
+
+class ImportTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("fan@example.com", "pw")
+        cls.other = User.objects.create_user("other@example.com", "pw")
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+
+    def upload(self, text, name="log.csv"):
+        return self.client.post(
+            reverse("logbook:import"),
+            {"file": SimpleUploadedFile(name, text.encode("utf-8"), content_type="text/csv")},
+        )
+
+    def test_valid_rows_become_free_entries(self):
+        response = self.upload(
+            "\ufeff Date , TITLE ,category,Venue,City,Rating,Note,other\n"
+            "2025-03-01,Punk Night,music,SO36,Berlin,8,Loud,fine\n"
+            "2025-04-02,Play,,,Leipzig,11,,skip rating\n"
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entries = list(self.fan.log_entries.order_by("date"))
+        self.assertEqual(len(entries), 2)
+        first, second = entries
+        self.assertIsNone(first.event)
+        self.assertEqual(
+            (first.title, first.venue_name, first.city_name, first.date.isoformat(), first.rating, first.note),
+            ("Punk Night", "SO36", "Berlin", "2025-03-01", 8, "Loud"),
+        )
+        self.assertEqual((second.title, second.rating, second.note), ("Play", None, ""))
+        self.assertFalse(self.other.log_entries.exists())
+
+    def test_truncates_long_fields(self):
+        self.upload(
+            "date,title,venue,city,note\n"
+            f"2025-03-01,{'t' * 250},{'v' * 250},{'c' * 150},{'n' * 300}\n"
+        )
+        entry = LogEntry.objects.get()
+        self.assertEqual(
+            (len(entry.title), len(entry.venue_name), len(entry.city_name), len(entry.note)),
+            (200, 200, 100, 280),
+        )
+
+    def test_skips_bad_rows(self):
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        response = self.upload(
+            "date,title\n"
+            f"{tomorrow},Tomorrow\n"
+            "2025-13-40,Bad date\n"
+            ",No date\n"
+            "2025-03-01,\n"
+            "2025-03-02,Fine\n"
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("logbook:mine"))
+        self.assertEqual([e.title for e in self.fan.log_entries.all()], ["Fine"])
+        self.assertContains(self.client.get(reverse("logbook:mine")), "Import done: 1 added, 4 skipped.")
+
+    def test_importing_twice_adds_nothing(self):
+        text = "date,title\n2025-03-01,Punk Night\n2025-04-02,Friend's Band\n"
+        self.upload(text)
+        self.upload(text)
+        self.assertEqual(self.fan.log_entries.count(), 2)
+        # An entry already in the log, with different capitals, is skipped too.
+        LogEntry.objects.create(user=self.fan, title="PUNK NIGHT", date=datetime(2025, 5, 5).date())
+        self.upload("date,title\n2025-05-05,punk night\n")
+        self.assertEqual(self.fan.log_entries.count(), 3)
+
+    def test_unrecognised_file_shows_error(self):
+        response = self.upload("name,year\nFilm,2001\n")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "liveaux doesn&#x27;t recognise this file. It needs at least the columns date and title.")
+        self.assertFalse(self.fan.log_entries.exists())
+
+    def test_import_needs_login(self):
+        self.client.logout()
+        url = reverse("logbook:import")
+        self.assertRedirects(self.client.get(url), f"{reverse('account_login')}?next={url}")
+        self.assertRedirects(self.upload("date,title\n2025-03-01,Punk Night\n"), f"{reverse('account_login')}?next={url}")
+        self.assertFalse(LogEntry.objects.exists())
+
+    def test_import_goes_to_logged_in_user_only(self):
+        LogEntry.objects.create(user=self.other, title="Theirs", date=datetime(2025, 1, 1).date())
+        self.upload("date,title\n2025-03-01,Mine\n")
+        self.assertEqual([e.title for e in self.fan.log_entries.all()], ["Mine"])
+        self.assertEqual([e.title for e in self.other.log_entries.all()], ["Theirs"])
+
+    def test_import_page_has_link_on_own_log_only(self):
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.assertContains(self.client.get(reverse("logbook:mine")), reverse("logbook:import"))
+        page = self.client.get(reverse("logbook:import"))
+        self.assertContains(page, "Your log")
+        self.assertContains(page, 'enctype="multipart/form-data"')
+        self.assertContains(page, "<code>date</code> (YYYY-MM-DD)")
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(reverse("logbook:public", args=[self.fan.pk])), reverse("logbook:import"))
 
 
 class YearTests(TestCase):
