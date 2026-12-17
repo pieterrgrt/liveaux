@@ -1,6 +1,7 @@
 import csv
 import io
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -165,6 +166,62 @@ class LogbookTests(TestCase):
         self.assertNotContains(self.client.get(no_venue.get_edit_url()), "Log another evening here")
         event_entry = LogEntry.objects.create(user=self.fan, event=self.past)
         self.assertNotContains(self.client.get(event_entry.get_edit_url()), "Log another evening here")
+
+    def test_log_another_with_same_place_and_date(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(
+            reverse("logbook:add"),
+            {
+                "title": "Friend's band",
+                "venue_name": "Kneipe Eck",
+                "city_name": "Berlin",
+                "date": yesterday.isoformat(),
+                "rating": "8",
+                "note": "",
+                "another": "1",
+            },
+        )
+        expected = f"{reverse('logbook:add')}?{urlencode({'date': yesterday.isoformat(), 'venue': 'Kneipe Eck', 'city': 'Berlin'})}"
+        self.assertRedirects(response, expected)
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.title, entry.day), ("Friend's band", yesterday))
+        page = self.client.get(response.url)
+        form = page.context["form"]
+        self.assertEqual(form["venue_name"].value(), "Kneipe Eck")
+        self.assertEqual(form["city_name"].value(), "Berlin")
+        self.assertEqual(form["date"].value(), yesterday)
+        # Title, rating and note are not carried over.
+        self.assertFalse(form["title"].value())
+        self.assertIsNone(form["rating"].value())
+        self.assertFalse(form["note"].value())
+        self.assertContains(page, 'name="another" value="1"')
+        self.assertContains(page, "Add and log another")
+
+    def test_log_another_leaves_empty_venue_and_city_out(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Walk", "date": yesterday.isoformat(), "venue_name": "", "city_name": "", "another": "1"},
+        )
+        self.assertRedirects(response, f"{reverse('logbook:add')}?{urlencode({'date': yesterday.isoformat()})}")
+
+    def test_add_ignores_invalid_or_future_prefill_date(self):
+        for value in ("not-a-date", "20250101", (timezone.localdate() + timedelta(days=1)).isoformat()):
+            page = self.client.get(reverse("logbook:add"), {"date": value, "venue": "SO36", "city": "Berlin"})
+            form = page.context["form"]
+            self.assertIsNone(form["date"].value(), value)
+            self.assertEqual(form["venue_name"].value(), "SO36")
+            self.assertEqual(form["city_name"].value(), "Berlin")
+        # Without another, a valid post still goes to the log as before.
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Solo", "date": timezone.localdate().isoformat()},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+
+    def test_add_has_no_log_another_button_when_editing(self):
+        entry = LogEntry.objects.create(user=self.fan, event=self.past)
+        self.assertNotContains(self.client.get(entry.get_edit_url()), "Add and log another")
 
     def test_free_form_suggests_venues_and_cities(self):
         LogEntry.objects.create(user=self.fan, title="Jam", venue_name="Kneipe Eck", city_name="Leipzig", date=timezone.localdate())
