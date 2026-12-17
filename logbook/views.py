@@ -51,7 +51,11 @@ def attended(request, pk):
 @login_required
 def add(request):
     """Log an evening out that isn't in the agenda."""
-    form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user))
+    initial = {
+        "venue_name": request.GET.get("venue", "")[:200],
+        "city_name": request.GET.get("city", "")[:100],
+    }
+    form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user), initial=initial)
     if request.method == "POST" and form.is_valid():
         entry = form.save()
         messages.success(request, f"{entry.title} is in your log.")

@@ -31,6 +31,7 @@
   <div class="form-actions">
     <button type="submit" class="button">{% if entry %}Save{% else %}Add to my log{% endif %}</button>
     {% if entry.event %}<a class="link-button" href="{{ entry.event.get_absolute_url }}">View event</a>{% endif %}
+    {% if entry and not entry.event and entry.venue_name %}<a class="link-button" href="{% url 'logbook:add' %}?venue={{ entry.venue_name|urlencode }}&amp;city={{ entry.city_name|urlencode }}">Log another evening here</a>{% endif %}
   </div>
 </form>
 
