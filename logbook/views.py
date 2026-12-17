@@ -10,7 +10,8 @@ from django.views.decorators.http import require_POST
 
 from events.models import Event
 
-from .forms import FreeLogEntryForm, LogEntryForm
+from . import imports
+from .forms import FreeLogEntryForm, LogEntryForm, LogImportForm
 from .models import LogEntry
 
 
@@ -57,6 +58,20 @@ def add(request):
         messages.success(request, f"{entry.title} is in your log.")
         return redirect("logbook:mine")
     return render(request, "logbook/entry_form.html", {"form": form, "entry": None})
+
+
+@login_required
+def import_view(request):
+    form = LogImportForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            created, skipped = imports.import_csv(request.user, form.cleaned_data["file"])
+        except imports.ImportFailed as error:
+            form.add_error("file", str(error))
+        else:
+            messages.success(request, f"Import done: {created} added, {skipped} skipped.")
+            return redirect("logbook:mine")
+    return render(request, "logbook/import.html", {"form": form})
 
 
 @login_required
