@@ -104,10 +104,22 @@ def delete(request, pk):
 
 def _log_page(request, owner, is_own):
     entries = _entries(owner, is_own)
+    years = _years(entries)
+    q = request.GET.get("q", "").strip()[:100] if is_own else ""
+    if q:
+        needle = q.casefold()
+        entries = [
+            e
+            for e in entries
+            if any(
+                needle in (value or "").casefold()
+                for value in (e.display_title, e.display_venue, e.display_city, e.note)
+            )
+        ]
     return render(
         request,
         "logbook/log.html",
-        {"owner": owner, "entries": entries, "years": _years(entries), "is_own": is_own},
+        {"owner": owner, "entries": entries, "years": years, "is_own": is_own, "q": q},
     )
 
 

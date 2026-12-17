@@ -13,6 +13,16 @@
   <p class="page-meta"><a href="{% url 'social:person' owner.pk %}">Reviews{% if not is_own %} by {{ owner.public_name }}{% endif %}</a>{% if not is_own %} {% include "social/_share.html" with title=owner.public_name|add:"'s log" %}{% endif %}</p>
 </header>
 
+{% if is_own and years %}
+  <form class="form form-search" method="get" role="search">
+    <input type="search" name="q" value="{{ q }}" aria-label="Search your log">
+    <button type="submit" class="button">Search</button>
+  </form>
+  {% if q %}
+    <p class="page-meta">{{ entries|length }} result{{ entries|length|pluralize }} for “{{ q }}” · <a href="{% url 'logbook:mine' %}">Clear</a></p>
+  {% endif %}
+{% endif %}
+
 {% if years %}
   <p class="chips-label">Year in review</p>
   <nav class="filters" aria-label="Year in review">
@@ -29,8 +39,12 @@
     </ul>
   </section>
 {% empty %}
-  <p class="empty">
-    {% if is_own %}Nothing here yet. Open an event you went to and press <strong>I was there</strong>, or <a href="{% url 'logbook:add' %}">add it yourself</a>.{% else %}Nothing logged yet.{% endif %}
-  </p>
+  {% if is_own and q %}
+    <p class="empty">Nothing in your log matches “{{ q }}”.</p>
+  {% else %}
+    <p class="empty">
+      {% if is_own %}Nothing here yet. Open an event you went to and press <strong>I was there</strong>, or <a href="{% url 'logbook:add' %}">add it yourself</a>.{% else %}Nothing logged yet.{% endif %}
+    </p>
+  {% endif %}
 {% endfor %}
 {% endblock %}
