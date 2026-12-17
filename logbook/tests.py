@@ -138,6 +138,33 @@ class LogbookTests(TestCase):
         self.assertNotIn("theirs", text)
         self.assertNotIn("Someone else", text)
 
+    def test_free_form_prefills_venue_and_city(self):
+        url = reverse("logbook:add")
+        response = self.client.get(f"{url}?venue=SO36&city=Berlin&title=Tomorrow&note=Secret")
+        self.assertContains(response, 'value="SO36"')
+        self.assertContains(response, 'value="Berlin"')
+        # Other keys are ignored.
+        self.assertNotContains(response, 'value="Tomorrow"')
+        self.assertNotContains(response, "Secret")
+
+    def test_free_form_truncates_prefill(self):
+        response = self.client.get(f"{reverse('logbook:add')}?venue={'a' * 250}&city={'b' * 150}")
+        self.assertContains(response, f'value="{"a" * 200}"')
+        self.assertNotContains(response, "a" * 201)
+        self.assertContains(response, f'value="{"b" * 100}"')
+        self.assertNotContains(response, "b" * 101)
+
+    def test_log_another_evening_link_on_free_entry(self):
+        entry = LogEntry.objects.create(user=self.fan, title="Jam", venue_name="SO36", city_name="Berlin", date=timezone.localdate())
+        page = self.client.get(entry.get_edit_url())
+        self.assertContains(page, f'href="{reverse("logbook:add")}?venue=SO36&amp;city=Berlin"')
+        self.assertContains(page, "Log another evening here")
+        # No link for an entry without a venue or for an event in the agenda.
+        no_venue = LogEntry.objects.create(user=self.fan, title="Walk", date=timezone.localdate())
+        self.assertNotContains(self.client.get(no_venue.get_edit_url()), "Log another evening here")
+        event_entry = LogEntry.objects.create(user=self.fan, event=self.past)
+        self.assertNotContains(self.client.get(event_entry.get_edit_url()), "Log another evening here")
+
     def test_free_form_suggests_venues_and_cities(self):
         LogEntry.objects.create(user=self.fan, title="Jam", venue_name="Kneipe Eck", city_name="Leipzig", date=timezone.localdate())
         LogEntry.objects.create(user=self.other, title="Secret", venue_name="Someone Else's Flat", city_name="Utrecht", date=timezone.localdate())
