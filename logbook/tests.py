@@ -145,6 +145,46 @@ class LogbookTests(TestCase):
         self.assertNotContains(response, "fan@example.com")
         self.assertNotContains(response, "Edit")
 
+    def test_search_own_log(self):
+        LogEntry.objects.create(user=self.fan, event=self.past)
+        LogEntry.objects.create(
+            user=self.fan, title="House party", venue_name="SO36", city_name="Berlin", date=timezone.localdate()
+        )
+        LogEntry.objects.create(
+            user=self.fan, title="Lisbon gig", venue_name="Musicbox", city_name="Lisboa", date=datetime(2020, 8, 9).date()
+        )
+        url = reverse("logbook:mine")
+        response = self.client.get(url, {"q": "o36"})
+        self.assertEqual([e.display_title for e in response.context["entries"]], ["House party", "Punk Night"])
+        self.assertEqual(response.context["q"], "o36")
+        # Years come from all entries, so the year chips stay.
+        self.assertContains(response, 'href="/me/log/2020/"')
+        self.assertContains(response, 'name="q" value="o36"')
+        self.assertContains(response, "Clear")
+        # Case doesn't matter; the note is searched too.
+        self.assertContains(self.client.get(url, {"q": "MUSICBOX"}), "Lisbon gig")
+        LogEntry.objects.filter(title="Lisbon gig").update(note="Great sound")
+        response = self.client.get(url, {"q": "GREAT SOUND"})
+        self.assertEqual([e.display_title for e in response.context["entries"]], ["Lisbon gig"])
+        # No result shows the empty text and no entries.
+        response = self.client.get(url, {"q": "zzzznothing"})
+        self.assertContains(response, "Nothing in your log matches “zzzznothing”.")
+        self.assertFalse(response.context["entries"])
+
+    def test_search_ignored_on_public_log(self):
+        LogEntry.objects.create(user=self.fan, event=self.past)
+        LogEntry.objects.create(
+            user=self.fan, title="Lisbon gig", venue_name="Musicbox", date=timezone.localdate()
+        )
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]), {"q": "musicbox"})
+        self.assertEqual(len(response.context["entries"]), 2)
+        self.assertContains(response, "Punk Night")
+        self.assertContains(response, "Lisbon gig")
+        self.assertNotContains(response, 'name="q"')
+
     def test_attended_needs_post_and_login(self):
         url = reverse("logbook:attended", args=[self.past.pk])
         self.assertEqual(self.client.get(url).status_code, 405)
