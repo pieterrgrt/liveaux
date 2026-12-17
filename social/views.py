@@ -1,18 +1,20 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required, user_passes_test
+from django.core.mail import mail_admins
 from django.db import IntegrityError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from events.models import Event
 from library.models import Item
 
-from . import services
-from .forms import CommentForm, ReportForm, ReviewForm
+from . import moderation, services
+from .forms import CommentForm, DecisionForm, ReportForm, ReviewForm
 from .models import Comment, Like, Report, Review
 
 SLOW_DOWN = "You're posting a lot in a short time. Wait a minute and try again."
@@ -38,7 +40,7 @@ def _item_or_event(request, kind, pk):
             raise Http404
         return item
     if kind == "event":
-        return get_object_or_404(Event, pk=pk)
+        return get_object_or_404(Event.objects.visible_to(request.user), pk=pk)
     raise Http404
 
 
@@ -173,54 +175,137 @@ def delete_comment(request, pk):
 
 
 def _content(kind, pk):
-    models = {"review": Review, "comment": Comment}
+    models = {"review": Review, "comment": Comment, "event": Event}
     if kind not in models:
         raise Http404
     return get_object_or_404(models[kind], pk=pk)
 
 
+def _page_of(content, kind):
+    """The page something is on: comments don't have one of their own."""
+    return content.target if kind == "comment" else content
+
+
+def _side_of(content, kind):
+    if kind == "event":
+        return "live"
+    about = content.target
+    return services.side_of(about.target if isinstance(about, Review) else about)
+
+
 @require_POST
 @user_passes_test(lambda u: u.is_staff)
 def hide(request, kind, pk):
-    """Staff hide (or show again) a review or comment, straight from the page."""
+    """Staff hide (or show again) a review, comment or event, straight from the page.
+
+    Hiding takes two steps: the first click asks why, because the writer has to hear that.
+    """
     content = _content(kind, pk)
-    content.is_hidden = not content.is_hidden
-    content.save(update_fields=["is_hidden"])
+    page_of = _page_of(content, kind)
     if content.is_hidden:
-        content.reports.filter(status=Report.Status.OPEN).update(
-            status=Report.Status.HIDDEN, resolved_at=timezone.now(), resolved_by=request.user
+        content.is_hidden = False
+        content.save(update_fields=["is_hidden"])
+        messages.success(request, "Visible again.")
+        return _back(request, page_of)
+    form = DecisionForm(request.POST if "note" in request.POST else None)
+    if form.is_bound and form.is_valid():
+        told = moderation.hide(content, request.user, **form.cleaned_data)
+        messages.success(
+            request,
+            "Hidden. Only staff can see it now. "
+            + ("The writer was emailed why." if told else "The writer could not be emailed."),
         )
-    messages.success(request, "Hidden. Only staff can see it now." if content.is_hidden else "Visible again.")
-    return _back(request, content.target if kind == "comment" else content)
+        return _back(request, page_of)
+    _set_side(request, _side_of(content, kind))
+    return render(
+        request,
+        "social/hide_form.html",
+        {"form": form, "content": content, "kind": kind, "page_of": page_of, "next": request.POST.get("next", "")},
+    )
 
 
-@login_required
-def report(request, kind, pk):
-    content = _content(kind, pk)
-    if content.is_hidden and not request.user.is_staff:
-        raise Http404
+def _may_see(user, content, kind):
+    """Whether the page this is on is open to this visitor."""
+    if user.is_staff:
+        return True
+    if content.is_hidden:
+        return False
+    if kind == "event":
+        return True
     review = content if kind == "review" else content.review
-    if review is not None and not Review.objects.visible_to(request.user).filter(pk=review.pk).exists():
+    if review is not None:
+        return Review.objects.visible_to(user).filter(pk=review.pk).exists()
+    if content.item:
+        return content.item.visible_to(user)
+    return not content.event.is_hidden
+
+
+def _save_report(request, form, kind, content):
+    """Stores the report; returns None when this person already reported this."""
+    user = request.user
+    report = form.save(commit=False)
+    setattr(report, kind, content)
+    if user.is_authenticated:
+        report.reporter = user
+        mine = Report.objects.filter(reporter=user, **{kind: content})
+    else:
+        mine = Report.objects.filter(
+            reporter=None, reporter_email__iexact=report.reporter_email, status=Report.Status.OPEN, **{kind: content}
+        )
+    if report.contact_email and mine.exists():
+        return None
+    try:
+        with transaction.atomic():
+            report.save()
+    except IntegrityError:  # sent twice at once: the first one stands
+        return None
+    return report
+
+
+def report(request, kind, pk):
+    """Anyone can report a review, comment or event, also without an account (DSA art. 16)."""
+    content = _content(kind, pk)
+    user = request.user
+    if not _may_see(user, content, kind):
         raise Http404
-    if kind == "comment" and content.item and not content.item.visible_to(request.user):
-        raise Http404
-    page_of = content.target if kind == "comment" else content
-    _set_side(request, services.side_of(review.target if review else content.target))
-    if content.user_id == request.user.pk:
+    page_of = _page_of(content, kind)
+    _set_side(request, _side_of(content, kind))
+    author = moderation.author_of(content)
+    if user.is_authenticated and author == user:
         messages.error(request, "That's yours. You can delete it instead.")
         return redirect(page_of.get_absolute_url())
-    form = ReportForm(request.POST or None)
-    if request.method == "POST":
-        if services.too_fast(request.user, "report"):
-            messages.error(request, SLOW_DOWN)
+    form = ReportForm(request.POST or None, user=user)
+    if request.method == "POST" and form.is_valid():
+        if user.is_authenticated:
+            slow_down = services.too_fast(user, "report")
+        else:
+            slow_down = services.too_many_anonymous_reports(form.cleaned_data["reporter_email"])
+        if slow_down:
+            form.add_error(None, f"We got a lot of reports just now. Try again in an hour, or email {settings.CONTACT_EMAIL}.")
+        else:
+            saved = None if form.looks_automatic else _save_report(request, form, kind, content)
+            if saved:
+                url = request.build_absolute_uri(content.get_absolute_url())
+                moderation.confirm_receipt(saved, url)
+                mail_admins(
+                    f"New report on liveaux: {kind}",
+                    f"{url}\n\nDecide in the admin: {request.build_absolute_uri(reverse('admin:social_report_changelist'))}",
+                    fail_silently=True,
+                )
+            messages.success(request, _thanks(user, form))
             return redirect(page_of.get_absolute_url())
-        if form.is_valid():
-            Report.objects.get_or_create(
-                reporter=request.user, **{kind: content}, defaults={"reason": form.cleaned_data["reason"]}
-            )
-            messages.success(request, "Thanks. Someone at liveaux will have a look.")
-            return redirect(page_of.get_absolute_url())
-    return render(request, "social/report_form.html", {"form": form, "content": content, "kind": kind, "page_of": page_of})
+    return render(
+        request, "social/report_form.html", {"form": form, "content": content, "kind": kind, "page_of": page_of}
+    )
+
+
+def _thanks(user, form):
+    thanks = "Thanks, we got your report. Someone at liveaux will have a look."
+    if not (user.is_authenticated or form.cleaned_data.get("reporter_email")):
+        return thanks
+    if settings.EMAIL_CAN_SEND:
+        return f"{thanks} We'll email you what we decide."
+    return f"{thanks} We can't send email right now: write to {settings.CONTACT_EMAIL} to hear what we decided."
 
 
 # People

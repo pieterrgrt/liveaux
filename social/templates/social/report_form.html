@@ -4,21 +4,24 @@
 {% block main_class %}narrow{% endblock %}
 
 {% block content %}
-<a class="back" href="{{ page_of.get_absolute_url }}">← Back</a>
+<a class="back" href="{{ page_of.get_absolute_url }}">Back</a>
 <header class="page-head">
-  <p class="eyebrow">Report a {{ kind }}</p>
+  <p class="eyebrow">Report {% if kind == "event" %}an{% else %}a{% endif %} {{ kind }}</p>
   <h1>Something wrong?</h1>
-  <p class="page-meta">Someone at liveaux reads every report. If it breaks the rules, it comes down.</p>
+  <p class="page-meta">Someone at liveaux reads every report. If it's illegal, it comes down.</p>
 </header>
 
 <blockquote class="report-quote">
+  {% if kind == "event" %}<p>{{ content.title }}, {{ content.venue.name }}</p>{% else %}
   <p class="review-meta">{{ content.user.public_name }}</p>
-  {{ content.body|truncatewords:60|linebreaks }}
+  {{ content.body|truncatewords:60|linebreaks }}{% endif %}
 </blockquote>
 
 <form class="form" method="post">
   {% csrf_token %}
-  {% include "_form_fields.html" %}
+  {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+  {% for field in form.shown_fields %}{% include "_form_field.html" %}{% endfor %}
+  {% if form.website %}<div hidden><label for="{{ form.website.id_for_label }}">Leave this empty</label>{{ form.website }}</div>{% endif %}
   <div class="form-actions"><button type="submit" class="button">Send report</button> <a class="link-button" href="{{ page_of.get_absolute_url }}">Cancel</a></div>
 </form>
 {% endblock %}

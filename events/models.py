@@ -179,18 +179,23 @@ PAGE_MODELS = {model.kind: model for model in (Venue, Promoter, Artist)}
 
 
 class EventQuerySet(models.QuerySet):
+    """The lists leave out what a moderator hid; `visible_to` also lets staff see it."""
+
+    def visible_to(self, user):
+        return self if user.is_authenticated and user.is_staff else self.filter(is_hidden=False)
+
     def on_now_or_later(self):
         """Events that haven't finished: upcoming ones, and ones running now (like an exhibition)."""
         now = timezone.now()
-        return self.filter(Q(starts_at__gte=now) | Q(ends_at__gte=now))
+        return self.filter(Q(starts_at__gte=now) | Q(ends_at__gte=now), is_hidden=False)
 
     def started(self):
         """Events that have begun: finished ones and ones still running."""
-        return self.filter(starts_at__lt=timezone.now())
+        return self.filter(starts_at__lt=timezone.now(), is_hidden=False)
 
     def overlapping(self, start, end):
         """Events that are on at some point between start and end."""
-        return self.filter(starts_at__lt=end).filter(Q(starts_at__gte=start) | Q(ends_at__gte=start))
+        return self.filter(starts_at__lt=end, is_hidden=False).filter(Q(starts_at__gte=start) | Q(ends_at__gte=start))
 
 
 class Event(models.Model):
@@ -212,6 +217,10 @@ class Event(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     saved_by = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name="saved_events", blank=True)
+    # db_default: the previous version of the code can still add events to the new table.
+    is_hidden = models.BooleanField(
+        "hidden", default=False, db_default=False, help_text="Hidden by a moderator: only staff see it."
+    )
 
     objects = EventQuerySet.as_manager()
 
@@ -264,6 +273,11 @@ class EventSubmission(models.Model):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
+    class Ground(models.TextChoices):
+        # Rules from the terms of use come here once there are terms.
+        ILLEGAL = "illegal", "Illegal content (EU or national law)"
+        EDITORIAL = "editorial", "Not something we list (incomplete, incorrect, double or not a cultural event)"
+
     STATUS_CHOICES = [(PENDING, "Waiting for review"), (APPROVED, "Approved"), (REJECTED, "Rejected")]
 
     submitted_by = models.ForeignKey(
@@ -291,7 +305,10 @@ class EventSubmission(models.Model):
     )
 
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING)
-    review_note = models.TextField(blank=True, help_text="Sent to the submitter when you reject.")
+    review_note = models.TextField(blank=True, help_text="What is wrong with it. Needed to reject, and sent to the submitter.")
+    rejection_ground = models.CharField(
+        max_length=20, choices=Ground.choices, blank=True, default="", db_default=""
+    )
     event = models.OneToOneField(Event, on_delete=models.SET_NULL, null=True, blank=True, related_name="submission")
     created_at = models.DateTimeField(auto_now_add=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -335,11 +352,12 @@ class EventSubmission(models.Model):
         self.save()
         return self.event
 
-    def reject(self, note=""):
+    def reject(self, note="", ground=""):
         if self.status != self.PENDING:
             raise ValueError("Only pending submissions can be rejected.")
         self.status = self.REJECTED
         if note:
             self.review_note = note
+        self.rejection_ground = ground
         self.reviewed_at = timezone.now()
         self.save()

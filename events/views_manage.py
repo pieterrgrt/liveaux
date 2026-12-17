@@ -59,7 +59,7 @@ def manage_page(request, kind, pk):
             "is_owner": request.user.is_superuser or (membership and membership.is_owner),
             "can_add_events": kind in EVENT_KINDS,
             "upcoming": events.on_now_or_later(),
-            "past": events.exclude(pk__in=events.on_now_or_later()).order_by("-starts_at")[:10],
+            "past": events.started().exclude(pk__in=events.on_now_or_later()).order_by("-starts_at")[:10],
             "memberships": page.memberships.select_related("user").order_by("created_at"),
             "member_form": AddMemberForm(),
         },

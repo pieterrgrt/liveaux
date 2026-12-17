@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -285,11 +286,20 @@ class SubmissionTests(TestCase):
             submitted_by=self.booker, venue=self.venue, title="Spam", starts_at=timezone.now(), relation="x"
         )
         self.client.force_login(self.admin)
-        self.client.post(
-            reverse("admin:events_eventsubmission_changelist"),
-            {"action": "reject", "_selected_action": [submission.pk]},
-        )
+        url = reverse("admin:events_eventsubmission_changelist")
+        action = {"action": "reject", "_selected_action": [submission.pk]}
+        # Without a ground and a note there is nothing to tell the submitter (DSA art. 17).
+        self.client.post(url, action)
+        self.client.post(url, action | {"ground": "editorial"})
         submission.refresh_from_db()
+        self.assertEqual((submission.status, mail.outbox), (EventSubmission.PENDING, []))
+        EventSubmission.objects.filter(pk=submission.pk).update(review_note="This is an advert.")
+        self.client.post(url, action | {"ground": "editorial"})
+        submission.refresh_from_db()
+        self.assertEqual(submission.rejection_ground, "editorial")
+        self.assertEqual(mail.outbox[0].to, [self.booker.email])
+        for text in ("This is an advert.", "Not something we list", "A person made this decision", "court"):
+            self.assertIn(text, mail.outbox[0].body)
         self.assertEqual(submission.status, EventSubmission.REJECTED)
         self.assertFalse(Event.objects.exists())
         with self.assertRaises(ValueError):

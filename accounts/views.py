@@ -205,7 +205,7 @@ def export_data(request):
         ],
         "reports": [
             {
-                "about": "review" if r.review_id else "comment",
+                "about": "review" if r.review_id else "comment" if r.comment_id else "event",
                 "reason": r.reason,
                 "status": r.status,
                 "at": _local(r.created_at),

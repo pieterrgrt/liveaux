@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Hide — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<a class="back" href="{{ page_of.get_absolute_url }}">Back</a>
+<header class="page-head">
+  <p class="eyebrow">Hide {% if kind == "event" %}an{% else %}a{% endif %} {{ kind }}</p>
+  <h1>Why?</h1>
+  <p class="page-meta">Only staff will see it. The writer and anyone who reported it are emailed.</p>
+</header>
+
+<blockquote class="report-quote">
+  {% if kind == "event" %}<p>{{ content.title }}, {{ content.venue.name }}</p>{% else %}
+  <p class="review-meta">{{ content.user.public_name }}</p>
+  {{ content.body|truncatewords:60|linebreaks }}{% endif %}
+</blockquote>
+
+<form class="form" method="post">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ next }}">
+  {% include "_form_fields.html" %}
+  <div class="form-actions"><button type="submit" class="button">Hide it</button> <a class="link-button" href="{{ page_of.get_absolute_url }}">Cancel</a></div>
+</form>
+{% endblock %}

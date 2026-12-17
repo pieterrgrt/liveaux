@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 
 from django.contrib.admin.sites import AdminSite
+from django.core import mail
 from django.db import IntegrityError, transaction
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
@@ -12,6 +13,7 @@ from events.models import Category, City, Event, Venue
 from library.models import Entry, Item, MediaType, Source, Status
 from logbook.models import LogEntry
 
+from . import moderation
 from .admin import ReportAdmin
 from .models import Comment, Like, Report, Review
 
@@ -301,15 +303,19 @@ class ModerationTests(SocialTestCase):
     def test_report_review_and_comment(self):
         self.client.force_login(self.fan)
         self.assertEqual(self.client.get(reverse("social:report", args=["review", self.bad.pk])).status_code, 200)
-        self.client.post(reverse("social:report", args=["review", self.bad.pk]), {"reason": "Rude"})
-        self.client.post(reverse("social:report", args=["review", self.bad.pk]), {"reason": "Again"})
-        self.client.post(reverse("social:report", args=["comment", self.bad_comment.pk]), {"reason": ""})
+        self.client.post(reverse("social:report", args=["review", self.bad.pk]), {"reason": "Rude", "good_faith": "on"})
+        self.client.post(reverse("social:report", args=["review", self.bad.pk]), {"reason": "Again", "good_faith": "on"})
+        self.client.post(reverse("social:report", args=["comment", self.bad_comment.pk]), {"reason": "", "good_faith": "on"})
+        self.assertFalse(Report.objects.filter(comment=self.bad_comment).exists())  # a report needs a reason
+        self.client.post(
+            reverse("social:report", args=["comment", self.bad_comment.pk]), {"reason": "Slur", "good_faith": "on"}
+        )
         self.assertEqual(Report.objects.count(), 2)
         self.assertEqual(Report.objects.get(review=self.bad).reason, "Rude")
 
     def test_cannot_report_own(self):
         self.client.force_login(self.other)
-        self.client.post(reverse("social:report", args=["review", self.bad.pk]), {"reason": "Me"})
+        self.client.post(reverse("social:report", args=["review", self.bad.pk]), {"reason": "Me", "good_faith": "on"})
         self.assertFalse(Report.objects.exists())
 
     def test_hidden_review_disappears_except_for_staff(self):
@@ -347,13 +353,16 @@ class ModerationTests(SocialTestCase):
         self.bad_comment.refresh_from_db()
         self.assertFalse(self.bad_comment.is_hidden)
         self.client.force_login(self.staff)
-        self.client.post(url)
+        self.assertContains(self.client.post(url), "What you saw")  # first: why?
+        self.bad_comment.refresh_from_db()
+        self.assertFalse(self.bad_comment.is_hidden)
+        self.client.post(url, {"ground": "illegal", "note": "A threat."})
         self.bad_comment.refresh_from_db()
         self.assertTrue(self.bad_comment.is_hidden)
         self.assertEqual(Report.objects.get().status, Report.Status.HIDDEN)
 
     def _admin_action(self, action, queryset):
-        request = RequestFactory().post("/admin/")
+        request = RequestFactory().post("/admin/", {"ground": "illegal", "note": "A threat."})
         request.user = self.staff
         request._messages = type("M", (), {"add": lambda *a, **k: None})()
         admin = ReportAdmin(Report, AdminSite())
@@ -388,6 +397,238 @@ class ModerationTests(SocialTestCase):
         self.assertContains(self.client.get(reverse("admin:social_report_changelist")), "Something nasty")
         response = self.client.get(reverse("admin:social_review_change", args=[self.bad.pk]))
         self.assertEqual(response.status_code, 200)
+
+
+class ReportWithoutAccountTests(SocialTestCase):
+    def setUp(self):
+        self.bad = self.review(self.other, self.past, body="Something nasty")
+        self.url = reverse("social:report", args=["review", self.bad.pk])
+        self.data = {
+            "reason": "Insult", "reporter_name": "Ada", "reporter_email": "ada@example.com", "good_faith": "on",
+        }
+
+    def test_anyone_can_report(self):
+        self.assertContains(self.client.get(self.bad.get_absolute_url()), self.url)
+        self.assertContains(self.client.get(self.url), "Your email address")
+        self.assertRedirects(self.client.post(self.url, self.data), self.bad.get_absolute_url())
+        report = Report.objects.get()
+        self.assertEqual(
+            (report.reporter, report.reporter_name, report.reporter_email, report.good_faith, report.target),
+            (None, "Ada", "ada@example.com", True, self.bad),
+        )
+
+    def test_everything_is_asked_for(self):
+        for field in self.data:
+            response = self.client.post(self.url, {k: v for k, v in self.data.items() if k != field})
+            self.assertTrue(response.context["form"].errors[field], field)
+        self.assertFalse(Report.objects.exists())
+
+    def test_child_abuse_can_be_reported_anonymously(self):
+        for _ in range(2):  # without an address there is no telling whether it's the same person
+            self.client.post(self.url, {"reason": "Abuse", "good_faith": "on", "is_child_abuse": "on"})
+        self.assertEqual(Report.objects.filter(reporter_email="").count(), 2)
+        self.assertEqual(mail.outbox, [])
+
+    def test_same_address_reports_once(self):
+        for _ in range(2):
+            self.client.post(self.url, self.data)
+        self.assertEqual(Report.objects.count(), 1)
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_programs_are_ignored(self):
+        self.client.post(self.url, self.data | {"website": "https://spam.example"})
+        self.assertFalse(Report.objects.exists())
+        self.assertEqual(mail.outbox, [])
+
+    def test_rate_limits(self):
+        comment = Comment.objects.create(user=self.other, body="Nasty", event=self.past)
+        comment_url = reverse("social:report", args=["comment", comment.pk])
+        for limits in ({"report": (1, 3600)}, {"anonymous_report": (1, 3600)}):
+            Report.objects.all().delete()
+            with self.subTest(limits=limits), override_settings(SOCIAL_LIMITS=limits):
+                self.client.post(self.url, self.data)
+                response = self.client.post(comment_url, self.data)
+                self.assertContains(response, "privacy@liveaux.eu")
+                self.assertContains(response, "Insult")  # what you wrote isn't lost
+                self.assertEqual(Report.objects.count(), 1)
+
+    @override_settings(SOCIAL_LIMITS={"report": (2, 3600)})
+    def test_plus_addresses_count_as_one(self):
+        for n, address in enumerate(("ada@example.com", "ADA+1@example.com", "ada+2@example.com", "adam@example.com")):
+            comment = Comment.objects.create(user=self.other, body=f"Nasty {n}", event=self.past)
+            url = reverse("social:report", args=["comment", comment.pk])
+            self.client.post(url, self.data | {"reporter_email": address})
+        self.assertEqual(
+            set(Report.objects.values_list("reporter_email", flat=True)),
+            {"ada@example.com", "ADA+1@example.com", "adam@example.com"},
+        )
+
+    @override_settings(SOCIAL_LIMITS={"anonymous_report": (1, 3600)})
+    def test_a_flood_does_not_keep_out_child_abuse_reports(self):
+        self.client.post(self.url, self.data)
+        self.client.post(self.url, {"reason": "Abuse", "good_faith": "on", "is_child_abuse": "on"})
+        self.assertEqual(Report.objects.filter(reporter_email="").count(), 1)
+
+    def test_what_is_not_public_cannot_be_reported(self):
+        private = self.review(self.other, self.diary, body="Dear diary")
+        comment = Comment.objects.create(user=self.other, body="Psst", item=self.diary)
+        hidden = self.review(self.staff, self.past, is_hidden=True)
+        for kind, content in (("review", private), ("comment", comment), ("review", hidden)):
+            self.assertEqual(self.client.get(reverse("social:report", args=[kind, content.pk])).status_code, 404)
+
+
+class ReportMailTests(SocialTestCase):
+    """DSA art. 16(4), 16(5) and 17: everyone involved hears what happened."""
+
+    def setUp(self):
+        self.bad = self.review(self.other, self.past, body="Something nasty")
+        self.url = reverse("social:report", args=["review", self.bad.pk])
+
+    def report_twice(self):
+        self.client.post(
+            self.url,
+            {"reason": "Insult", "reporter_name": "Ada", "reporter_email": "ada@example.com", "good_faith": "on"},
+        )
+        self.client.force_login(self.fan)
+        self.client.post(self.url, {"reason": "Rude", "good_faith": "on"})
+
+    def sent(self):
+        return {message.to[0]: message for message in mail.outbox}
+
+    def test_receipt(self):
+        self.report_twice()
+        self.assertEqual(set(self.sent()), {"ada@example.com", "fan@example.com"})
+        receipt = self.sent()["ada@example.com"].body
+        self.assertIn(self.bad.get_absolute_url(), receipt)
+        # Anyone can fill in someone else's address: nothing a visitor wrote goes along.
+        for text in ("Something nasty", "Insult", "Ada"):
+            self.assertNotIn(text, receipt)
+
+    @override_settings(ADMINS=[("liveaux", "admin@example.com")])
+    def test_admins_hear_about_a_new_report(self):
+        self.report_twice()
+        self.assertEqual(sum(m.to == ["admin@example.com"] for m in mail.outbox), 2)
+
+    def test_hiding_tells_the_writer_and_the_reporters(self):
+        self.report_twice()
+        mail.outbox.clear()
+        moderation.hide(self.bad, self.staff, "It calls the singer a slur.")
+        self.assertEqual(set(self.sent()), {"other@example.com", "ada@example.com", "fan@example.com"})
+        to_writer = self.sent()["other@example.com"].body
+        for text in (
+            "Something nasty", "Illegal content", "It calls the singer a slur.", "A person made this decision",
+            "privacy@liveaux.eu", "court",
+        ):
+            self.assertIn(text, to_writer)
+        for private in ("Ada", "ada@example.com", "fan@example.com", "Pieter"):
+            self.assertNotIn(private, to_writer)
+        self.assertIn("We hid this review", self.sent()["ada@example.com"].body)
+        self.assertIn("privacy@liveaux.eu", self.sent()["ada@example.com"].body)
+        report = Report.objects.get(reporter=None)
+        self.assertEqual((report.ground, report.decision_note), ("illegal", "It calls the singer a slur."))
+        # Told, so the name and address are gone.
+        self.assertEqual((report.reporter_name, report.reporter_email), ("", ""))
+
+    def test_dismissing_tells_only_the_reporters(self):
+        self.report_twice()
+        mail.outbox.clear()
+        self.assertEqual(moderation.dismiss(Report.objects.all(), self.staff), 2)
+        self.assertEqual(set(self.sent()), {"ada@example.com", "fan@example.com"})
+        self.assertIn("left it up", self.sent()["ada@example.com"].body)
+        self.assertEqual(Report.objects.get(reporter=None).reporter_email, "")
+
+    def test_hiding_twice_tells_the_writer_once(self):
+        self.assertTrue(moderation.hide(self.bad, self.staff, "Slur"))
+        self.assertFalse(moderation.hide(self.bad, self.staff, "Slur"))
+        self.assertEqual(len(mail.outbox), 1)
+
+    @override_settings(EMAIL_CAN_SEND=False)
+    def test_without_a_mail_server_nothing_is_promised(self):
+        response = self.client.post(
+            self.url,
+            {"reason": "Insult", "reporter_name": "Ada", "reporter_email": "ada@example.com", "good_faith": "on"},
+            follow=True,
+        )
+        self.assertContains(response, "write to privacy@liveaux.eu")
+        self.assertNotContains(response, "email you what we decide")
+        self.client.force_login(self.staff)
+        response = self.client.post(
+            reverse("social:hide", args=["review", self.bad.pk]), {"ground": "illegal", "note": "Slur"}, follow=True
+        )
+        self.assertContains(response, "could not be emailed")
+        self.assertEqual(mail.outbox, [])
+        self.assertEqual(Report.objects.get().reporter_email, "ada@example.com")  # still to be told
+        self._erase()
+        self.assertEqual(Report.objects.get().reporter_email, "")
+
+    def _erase(self):
+        self.client.force_login(User.objects.create_superuser("admin@example.com", "pw"))
+        self.client.post(
+            reverse("admin:social_report_changelist"),
+            {"action": "erase_reporters", "_selected_action": list(Report.objects.values_list("pk", flat=True))},
+        )
+
+    def test_admin_asks_for_the_facts_before_hiding(self):
+        self.client.force_login(User.objects.create_superuser("admin@example.com", "pw"))
+        url = reverse("admin:social_review_changelist")
+        action = {"action": "hide_selected", "_selected_action": [self.bad.pk], "ground": "illegal"}
+        self.assertContains(self.client.post(url, action | {"note": " "}, follow=True), "Nothing is hidden yet")
+        self.bad.refresh_from_db()
+        self.assertFalse(self.bad.is_hidden)
+        self.assertContains(self.client.post(url, action | {"note": "Slur"}, follow=True), "Writers emailed: 1 of 1")
+        self.bad.refresh_from_db()
+        self.assertTrue(self.bad.is_hidden)
+
+
+class ReportEventTests(SocialTestCase):
+    def setUp(self):
+        Event.objects.filter(pk=self.past.pk).update(created_by=self.other)
+        self.past.refresh_from_db()
+        self.page = self.past.get_absolute_url()
+        self.url = reverse("social:report", args=["event", self.past.pk])
+
+    def test_report_an_event(self):
+        self.assertContains(self.client.get(self.page), self.url)
+        self.assertContains(self.client.get(self.url), "Punk Night")
+        self.assertContains(self.client.get(self.url), "Report an event")
+        self.client.force_login(self.fan)
+        self.assertRedirects(self.client.post(self.url, {"reason": "Fake", "good_faith": "on"}), self.page)
+        self.assertEqual(Report.objects.get().target, self.past)
+        self.assertEqual(json.loads(self.client.get(reverse("accounts:export")).content)["reports"][0]["about"], "event")
+        self.client.force_login(User.objects.create_superuser("admin@example.com", "pw"))
+        self.assertContains(self.client.get(reverse("admin:social_report_changelist")), "Punk Night")
+
+    def test_cannot_report_own_event(self):
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(self.page), self.url)
+        self.client.post(self.url, {"reason": "Me", "good_faith": "on"})
+        self.assertFalse(Report.objects.exists())
+
+    def test_hidden_event_disappears_except_for_staff(self):
+        review = self.review(self.fan, self.past, body="Loud")
+        LogEntry.objects.create(user=self.fan, event=self.past)
+        User.objects.filter(pk=self.fan.pk).update(log_is_public=True)
+        for event in (self.past, self.future):
+            moderation.hide(event, self.staff, "It never existed.")
+        self.assertEqual(mail.outbox[0].to, ["other@example.com"])
+        self.assertIn("Punk Night", mail.outbox[0].body)
+        for page in (self.page, review.get_absolute_url(), self.url):
+            self.assertEqual(self.client.get(page).status_code, 404, page)
+        for page in (
+            reverse("events:event_list"), self.past.venue.get_absolute_url(), self.past.venue.city.get_absolute_url(),
+            reverse("live"), reverse("logbook:public", args=[self.fan.pk]), reverse("social:person", args=[self.fan.pk]),
+        ):
+            response = self.client.get(page)
+            self.assertEqual(response.status_code, 200, page)
+            self.assertNotContains(response, "Punk Night", msg_prefix=page)
+            self.assertNotContains(response, "Next Week", msg_prefix=page)
+        self.client.force_login(self.fan)
+        self.assertContains(self.client.get(reverse("logbook:mine")), "Punk Night")  # your own log stays yours
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(self.page), "Unhide")
+        self.client.post(reverse("social:hide", args=["event", self.past.pk]))
+        self.client.logout()
+        self.assertEqual(self.client.get(self.page).status_code, 200)
 
 
 class PrivacyTests(SocialTestCase):
@@ -492,7 +733,7 @@ class PageTests(SocialTestCase):
         self.client.force_login(self.fan)
         self.assertEqual(self.client.post(reverse("social:write_review", args=["venue", 1]), {}).status_code, 404)
         self.assertEqual(self.client.post(reverse("social:add_comment", args=["venue", 1]), {}).status_code, 404)
-        self.assertEqual(self.client.get(reverse("social:report", args=["event", 1])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("social:report", args=["item", 1])).status_code, 404)
 
     def test_standalone_review_form(self):
         self.client.force_login(self.fan)
