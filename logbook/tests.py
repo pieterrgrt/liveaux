@@ -317,6 +317,19 @@ class ImportTests(TestCase):
         self.upload("date,title\n2025-05-05,punk night\n")
         self.assertEqual(self.fan.log_entries.count(), 3)
 
+    def test_reimport_does_not_double_agenda_entries(self):
+        category = Category.objects.get(slug="music")
+        venue = Venue.objects.create(name="SO36", city=City.objects.get_or_create(name="Berlin")[0])
+        event = Event.objects.create(category=category, venue=venue, title="Punk Night", starts_at=local(2025, 3, 1, 20))
+        LogEntry.objects.create(user=self.fan, event=event)
+        self.upload("date,title\n2025-03-01,punk night\n")
+        self.assertEqual(self.fan.log_entries.count(), 1)
+
+    def test_oversized_cell_shows_error(self):
+        response = self.upload(f"date,title\n2025-03-01,{'x' * 200_000}\n")
+        self.assertContains(response, "recognise this file")
+        self.assertFalse(self.fan.log_entries.exists())
+
     def test_unrecognised_file_shows_error(self):
         response = self.upload("name,year\nFilm,2001\n")
         self.assertEqual(response.status_code, 200)

@@ -46,22 +46,24 @@ def import_csv(user, uploaded):
         text = uploaded.read().decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ImportFailed("liveaux doesn't recognise this file. It needs at least the columns date and title.")
-    reader = csv.reader(io.StringIO(text))
-    header = next(reader, None)
+    try:
+        rows = list(csv.reader(io.StringIO(text)))
+    except csv.Error:
+        raise ImportFailed("liveaux doesn't recognise this file. It needs at least the columns date and title.")
+    header = rows[0] if rows else None
     names = [(name or "").strip().lower() for name in header or []]
     if "date" not in names or "title" not in names:
         raise ImportFailed("liveaux doesn't recognise this file. It needs at least the columns date and title.")
     index = {name: i for i, name in enumerate(names)}
     today = timezone.localdate()
+    # Agenda entries count too, so re-importing your own export doesn't double them.
     existing = {
-        (day, title.casefold())
-        for day, title in LogEntry.objects.filter(user=user, event__isnull=True, date__isnull=False).values_list(
-            "date", "title"
-        )
+        (entry.day, entry.display_title.casefold())
+        for entry in LogEntry.objects.filter(user=user).select_related("event")
     }
     created = skipped = 0
     with transaction.atomic():
-        for number, row in enumerate(reader):
+        for number, row in enumerate(rows[1:]):
             if number >= MAX_ROWS:
                 break
 
