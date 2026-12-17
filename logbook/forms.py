@@ -64,3 +64,13 @@ class FreeLogEntryForm(forms.ModelForm):
         if date and date > timezone.localdate():
             raise forms.ValidationError("You can log it once it has happened.")
         return date
+
+
+class LogImportForm(forms.Form):
+    file = forms.FileField()
+
+    def clean_file(self):
+        file = self.cleaned_data["file"]
+        if file.size > 2 * 1024 * 1024:
+            raise forms.ValidationError("That file is too big. 2 MB at most.")
+        return file
