@@ -10,13 +10,13 @@ def export_csv(user):
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=EXPORT_COLUMNS)
     writer.writeheader()
-    entries = user.log_entries.select_related("event__venue__city", "event__category")
+    entries = user.log_entries.select_related("event__venue__city", "event__category", "category")
     for entry in sorted(entries, key=lambda e: e.day):
         writer.writerow(
             {
                 "date": entry.day.isoformat(),
                 "title": entry.display_title,
-                "category": entry.event.category.name if entry.event else "",
+                "category": entry.display_category.name if entry.display_category else "",
                 "venue": entry.display_venue,
                 "city": entry.display_city,
                 "rating": entry.rating or "",

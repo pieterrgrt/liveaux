@@ -120,6 +120,11 @@ class LogbookTests(TestCase):
         self.assertEqual((rows[1]["venue"], rows[1]["city"]), ("SO36", "Berlin"))
         self.assertEqual((rows[1]["date"], rows[1]["rating"], rows[1]["note"]), (timezone.localtime(self.past.starts_at).date().isoformat(), "8", "Loud"))
 
+    def test_export_csv_category_of_free_entry(self):
+        LogEntry.objects.create(user=self.fan, title="Kinoabend", category=Category.objects.get(slug="film"), date=timezone.localdate())
+        text = self.client.get(reverse("logbook:export_csv")).content.decode()
+        self.assertEqual(next(csv.DictReader(io.StringIO(text)))["category"], "Film")
+
     def test_export_csv_needs_login(self):
         self.client.logout()
         url = reverse("logbook:export_csv")
