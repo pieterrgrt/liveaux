@@ -8,6 +8,7 @@
   <h1>{% if is_own %}Where you've been{% else %}{{ owner.public_name }}{% endif %}</h1>
   <p class="page-meta">{{ entries|length }} event{{ entries|length|pluralize }}{% if is_own %} · {% if user.log_is_public %}public at <a href="{% url 'logbook:public' user.pk %}">{{ request.get_host }}{% url 'logbook:public' user.pk %}</a>{% else %}only you can see this{% endif %} · <a href="{% url 'accounts:settings' %}">change</a>{% endif %}</p>
   {% if is_own %}<p class="page-meta"><a href="{% url 'logbook:add' %}">Add something that isn't in the agenda</a></p>{% endif %}
+  {% if is_own and entries %}<p class="page-meta"><a href="{% url 'logbook:export_csv' %}">Download as CSV</a></p>{% endif %}
   <p class="page-meta"><a href="{% url 'social:person' owner.pk %}">Reviews{% if not is_own %} by {{ owner.public_name }}{% endif %}</a>{% if not is_own %} {% include "social/_share.html" with title=owner.public_name|add:"'s log" %}{% endif %}</p>
 </header>
 

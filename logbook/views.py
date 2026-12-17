@@ -4,12 +4,13 @@ from collections import Counter
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from events.models import Event
 
+from . import exports
 from .forms import FreeLogEntryForm, LogEntryForm
 from .models import LogEntry
 
@@ -92,6 +93,13 @@ def _log_page(request, owner, is_own):
 @login_required
 def mine(request):
     return _log_page(request, request.user, is_own=True)
+
+
+@login_required
+def export_csv(request):
+    response = HttpResponse(exports.export_csv(request.user), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="liveaux-log.csv"'
+    return response
 
 
 def _public_owner(pk):
