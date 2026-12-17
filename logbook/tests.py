@@ -77,6 +77,22 @@ class LogbookTests(TestCase):
         self.client.post(reverse("logbook:delete", args=[entry.pk]))
         self.assertFalse(LogEntry.objects.exists())
 
+    def test_log_without_event_and_category(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        film = Category.objects.get(slug="film")
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Kinoabend", "category": film.pk, "date": yesterday.isoformat()},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry = LogEntry.objects.get()
+        self.assertEqual(entry.category, film)
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertContains(page, '<span class="tag">Film</span>')
+        # De formulieronde zonder soort werkt nog.
+        self.client.post(reverse("logbook:add"), {"title": "Zonder soort", "category": "", "date": yesterday.isoformat()})
+        self.assertIsNone(LogEntry.objects.get(title="Zonder soort").category)
+
     def test_free_form_suggests_venues_and_cities(self):
         LogEntry.objects.create(user=self.fan, title="Jam", venue_name="Kneipe Eck", city_name="Leipzig", date=timezone.localdate())
         LogEntry.objects.create(user=self.other, title="Secret", venue_name="Someone Else's Flat", city_name="Utrecht", date=timezone.localdate())
@@ -230,6 +246,17 @@ class YearTests(TestCase):
         LogEntry.objects.create(user=user, title="C", city_name="Berlin", date=datetime(2026, 6, 3).date())
         response = self.client.get(reverse("logbook:my_year", args=[2026]))
         self.assertNotContains(response, '<h2 class="month-heading">Cities</h2>')
+
+    def test_year_overview_counts_free_entry_category(self):
+        film = Category.objects.get(slug="film")
+        event = Event.objects.create(
+            category=film, title="Filmfest", venue=Venue.objects.first(), starts_at=local(2025, 6, 2, 20)
+        )
+        LogEntry.objects.create(user=self.fan, event=event)
+        LogEntry.objects.create(user=self.fan, title="Openluchtfilm", category=film, date=datetime(2025, 6, 1).date())
+        self.client.force_login(self.fan)
+        stats = self.client.get(reverse("logbook:my_year", args=[2025])).context["stats"]
+        self.assertEqual([(c.slug, n) for c, n in stats["categories"]], [("music", 4), ("film", 2)])
 
     def test_empty_year(self):
         self.client.force_login(self.fan)

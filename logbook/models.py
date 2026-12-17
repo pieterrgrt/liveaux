@@ -22,6 +22,14 @@ class LogEntry(models.Model):
     event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="log_entries", null=True, blank=True)
     # A free entry, without an event.
     title = models.CharField(max_length=200, blank=True, help_text="What or who you saw.")
+    category = models.ForeignKey(
+        "events.Category",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="free_log_entries",
+        help_text="Only for a free entry.",
+    )
     venue_name = models.CharField("venue", max_length=200, blank=True)
     city_name = models.CharField("city", max_length=100, blank=True)
     date = models.DateField(null=True, blank=True)
@@ -56,6 +64,10 @@ class LogEntry(models.Model):
     @property
     def display_title(self):
         return self.event.title if self.event else self.title
+
+    @property
+    def display_category(self):
+        return self.event.category if self.event else self.category
 
     @property
     def display_venue(self):

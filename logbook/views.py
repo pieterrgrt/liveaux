@@ -21,7 +21,9 @@ def _entries(user, is_own=True):
     Others don't see entries for events that a moderator hid.
     """
     entries = user.log_entries if is_own else user.log_entries.exclude(event__is_hidden=True)
-    entries = list(entries.select_related("event__venue__city", "event__category").prefetch_related("event__artists"))
+    entries = list(
+        entries.select_related("event__venue__city", "event__category", "category").prefetch_related("event__artists")
+    )
     for entry in entries:
         entry.year = entry.day.year
     return entries
@@ -114,7 +116,7 @@ def year_stats(entries):
     # Venues and cities count by name, so a free entry at a venue in the agenda counts with it.
     venues = Counter(e.display_venue for e in entries if e.display_venue)
     venue_links = {e.event.venue.name: e.event.venue.get_absolute_url() for e in entries if e.event}
-    categories = Counter(e.event.category for e in entries if e.event)
+    categories = Counter(e.display_category for e in entries if e.display_category)
     cities = Counter()
     city_names = {}
     for e in entries:

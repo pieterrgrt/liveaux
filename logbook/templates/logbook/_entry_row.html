@@ -8,7 +8,11 @@
       <span class="tag{% if out %} tag-live{% endif %}">{% if out %}Live · {% endif %}{{ entry.event.category.name }}</span>
       <h3 class="row-title"><a href="{{ entry.event.get_absolute_url }}">{{ entry.event.title }}</a></h3>
     {% else %}
-      {% if out %}<span class="tag tag-live">Live</span>{% endif %}
+      {% if entry.category %}
+        <span class="tag{% if out %} tag-live{% endif %}">{% if out %}Live · {% endif %}{{ entry.category.name }}</span>
+      {% elif out %}
+        <span class="tag tag-live">Live</span>
+      {% endif %}
       <h3 class="row-title">{{ entry.title }}</h3>
     {% endif %}
     {% if entry.display_venue or entry.display_city %}<p class="row-sub">{{ entry.display_venue }}{% if entry.display_venue and entry.display_city %} · {% endif %}{{ entry.display_city }}</p>{% endif %}
