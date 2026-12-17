@@ -1,7 +1,11 @@
 from django import forms
 from django.utils import timezone
 
+from events.models import City, Venue
+
 from .models import LogEntry
+
+SUGGESTIONS = 300  # most names per list; the browser filters them as you type
 
 
 class LogEntryForm(forms.ModelForm):
@@ -23,6 +27,8 @@ class FreeLogEntryForm(forms.ModelForm):
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 3, "maxlength": 280}),
+            "venue_name": forms.TextInput(attrs={"list": "venue-suggestions", "autocomplete": "off"}),
+            "city_name": forms.TextInput(attrs={"list": "city-suggestions", "autocomplete": "off"}),
         }
         help_texts = {
             "title": "A band, a play, an exhibition, a film.",
@@ -33,6 +39,16 @@ class FreeLogEntryForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["title"].required = True
         self.fields["date"].required = True
+
+    def suggestions(self):
+        """Venue and city names to pick from: the ones in liveaux and the ones from your own free entries."""
+        own = LogEntry.objects.filter(user_id=self.instance.user_id, event__isnull=True)
+        venues = {*Venue.objects.values_list("name", flat=True), *own.exclude(venue_name="").values_list("venue_name", flat=True)}
+        cities = {*City.objects.values_list("name", flat=True), *own.exclude(city_name="").values_list("city_name", flat=True)}
+        return {
+            "venues": sorted(venues, key=str.casefold)[:SUGGESTIONS],
+            "cities": sorted(cities, key=str.casefold)[:SUGGESTIONS],
+        }
 
     def clean_date(self):
         date = self.cleaned_data["date"]

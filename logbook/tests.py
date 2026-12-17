@@ -76,6 +76,23 @@ class LogbookTests(TestCase):
         self.client.post(reverse("logbook:delete", args=[entry.pk]))
         self.assertFalse(LogEntry.objects.exists())
 
+    def test_free_form_suggests_venues_and_cities(self):
+        LogEntry.objects.create(user=self.fan, title="Jam", venue_name="Kneipe Eck", city_name="Leipzig", date=timezone.localdate())
+        LogEntry.objects.create(user=self.other, title="Secret", venue_name="Someone Else's Flat", city_name="Utrecht", date=timezone.localdate())
+        page = self.client.get(reverse("logbook:add"))
+        self.assertContains(page, 'list="venue-suggestions"')
+        self.assertContains(page, 'list="city-suggestions"')
+        self.assertContains(page, '<option value="SO36">')
+        self.assertContains(page, '<option value="Kneipe Eck">')
+        self.assertContains(page, '<option value="Berlin">')
+        self.assertContains(page, '<option value="Leipzig">')
+        # Other people's free entries stay private.
+        self.assertNotContains(page, "Someone Else")
+        self.assertNotContains(page, "Utrecht")
+        # The form for an event in the agenda has no venue field, so no suggestions.
+        entry = LogEntry.objects.create(user=self.fan, event=self.past)
+        self.assertNotContains(self.client.get(entry.get_edit_url()), "venue-suggestions")
+
     def test_free_entry_needs_title_and_past_date(self):
         tomorrow = timezone.localdate() + timedelta(days=1)
         self.client.post(reverse("logbook:add"), {"title": "", "date": "2025-01-01"})

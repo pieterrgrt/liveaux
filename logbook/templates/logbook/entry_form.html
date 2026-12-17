@@ -24,6 +24,10 @@
 <form class="form" method="post">
   {% csrf_token %}
   {% include "_form_fields.html" %}
+  {% with s=form.suggestions %}{% if s %}
+  <datalist id="venue-suggestions">{% for name in s.venues %}<option value="{{ name }}">{% endfor %}</datalist>
+  <datalist id="city-suggestions">{% for name in s.cities %}<option value="{{ name }}">{% endfor %}</datalist>
+  {% endif %}{% endwith %}
   <div class="form-actions">
     <button type="submit" class="button">{% if entry %}Save{% else %}Add to my log{% endif %}</button>
     {% if entry.event %}<a class="link-button" href="{{ entry.event.get_absolute_url }}">View event</a>{% endif %}
