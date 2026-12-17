@@ -67,6 +67,17 @@
   </section>
 </div>
 
+{% if stats.city_count > 1 %}
+<section class="month">
+  <h2 class="month-heading">Cities</h2>
+  <ol class="ranking">
+    {% for name, count in stats.top_cities %}
+      <li>{{ name }}<span class="muted">{{ count }}×</span></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
 {% if stats.best %}
 <section class="month">
   <h2 class="month-heading">Best of {{ year }}</h2>

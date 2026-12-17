@@ -114,7 +114,13 @@ def year_stats(entries):
     venues = Counter(e.display_venue for e in entries if e.display_venue)
     venue_links = {e.event.venue.name: e.event.venue.get_absolute_url() for e in entries if e.event}
     categories = Counter(e.event.category for e in entries if e.event)
-    cities = Counter(e.display_city.casefold() for e in entries if e.display_city)
+    cities = Counter()
+    city_names = {}
+    for e in entries:
+        if e.display_city:
+            key = e.display_city.casefold()
+            city_names.setdefault(key, e.display_city)
+            cities[key] += 1
     artists = Counter(artist for e in entries if e.event for artist in e.event.artists.all())
     ratings = [e.rating for e in entries if e.rating]
     months = Counter(e.day.month for e in entries)
@@ -124,6 +130,7 @@ def year_stats(entries):
         "venue_count": len(venues),
         "city_count": len(cities),
         "top_venues": [(name, venue_links.get(name), count) for name, count in venues.most_common(5)],
+        "top_cities": [(city_names[key], count) for key, count in cities.most_common(5)],
         "categories": categories.most_common(),
         "top_artists": artists.most_common(5),
         "average_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,

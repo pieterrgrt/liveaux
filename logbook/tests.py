@@ -211,6 +211,25 @@ class YearTests(TestCase):
         self.assertEqual(stats["months"][2]["count"], 3)
         self.assertContains(response, "Lisbon gig")
 
+    def test_top_cities(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertEqual(response.context["stats"]["top_cities"], [("Berlin", 3), ("Hamburg", 1)])
+        self.assertContains(response, '<h2 class="month-heading">Cities</h2>')
+
+    def test_top_cities_merges_case_and_hides_single_city(self):
+        user = User.objects.create_user("cities@example.com", "pw")
+        LogEntry.objects.create(user=user, title="A", city_name="Berlin", date=datetime(2026, 6, 2).date())
+        LogEntry.objects.create(user=user, title="B", city_name="berlin", date=datetime(2026, 6, 1).date())
+        self.client.force_login(user)
+        stats = self.client.get(reverse("logbook:my_year", args=[2026])).context["stats"]
+        self.assertEqual(stats["city_count"], 1)
+        self.assertEqual(stats["top_cities"], [("Berlin", 2)])
+
+        LogEntry.objects.create(user=user, title="C", city_name="Berlin", date=datetime(2026, 6, 3).date())
+        response = self.client.get(reverse("logbook:my_year", args=[2026]))
+        self.assertNotContains(response, '<h2 class="month-heading">Cities</h2>')
+
     def test_empty_year(self):
         self.client.force_login(self.fan)
         self.assertContains(self.client.get(reverse("logbook:my_year", args=[2010])), "Nothing logged in 2010")
