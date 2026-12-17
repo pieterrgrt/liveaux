@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Import — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<a class="back" href="{% url 'logbook:mine' %}">Your log</a>
+<header class="page-head">
+  <p class="eyebrow">Your log</p>
+  <h1>Import</h1>
+</header>
+
+<form class="form" method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  {% include "_form_fields.html" %}
+  <div class="form-actions"><button type="submit" class="button">Import</button></div>
+</form>
+
+<p class="help"><code>date</code> (YYYY-MM-DD), <code>title</code>, <code>venue</code>, <code>city</code>, <code>rating</code> (1–10), <code>note</code></p>
+{% endblock %}

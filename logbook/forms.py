@@ -22,8 +22,15 @@ class FreeLogEntryForm(forms.ModelForm):
 
     class Meta:
         model = LogEntry
-        fields = ["title", "venue_name", "city_name", "date", "rating", "note"]
-        labels = {"title": "What or who", "venue_name": "Venue", "city_name": "City", "rating": "Your rating", "note": "Note"}
+        fields = ["title", "category", "venue_name", "city_name", "date", "rating", "note"]
+        labels = {
+            "title": "What or who",
+            "category": "Kind",
+            "venue_name": "Venue",
+            "city_name": "City",
+            "rating": "Your rating",
+            "note": "Note",
+        }
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 3, "maxlength": 280}),
@@ -38,6 +45,8 @@ class FreeLogEntryForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["title"].required = True
+        self.fields["category"].required = False
+        self.fields["category"].empty_label = "—"
         self.fields["date"].required = True
 
     def suggestions(self):
@@ -55,3 +64,13 @@ class FreeLogEntryForm(forms.ModelForm):
         if date and date > timezone.localdate():
             raise forms.ValidationError("You can log it once it has happened.")
         return date
+
+
+class LogImportForm(forms.Form):
+    file = forms.FileField()
+
+    def clean_file(self):
+        file = self.cleaned_data["file"]
+        if file.size > 2 * 1024 * 1024:
+            raise forms.ValidationError("That file is too big. 2 MB at most.")
+        return file

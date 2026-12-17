@@ -1,11 +1,16 @@
+import csv
+import io
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
 from events.models import Artist, Category, City, Event, Venue
+from library.models import Item, MediaType, Play
 
 from .models import LogEntry
 
@@ -76,6 +81,148 @@ class LogbookTests(TestCase):
         self.client.post(reverse("logbook:delete", args=[entry.pk]))
         self.assertFalse(LogEntry.objects.exists())
 
+    def test_log_without_event_and_category(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        film = Category.objects.get(slug="film")
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Kinoabend", "category": film.pk, "date": yesterday.isoformat()},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry = LogEntry.objects.get()
+        self.assertEqual(entry.category, film)
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertContains(page, '<span class="tag">Film</span>')
+        # De formulieronde zonder soort werkt nog.
+        self.client.post(reverse("logbook:add"), {"title": "Zonder soort", "category": "", "date": yesterday.isoformat()})
+        self.assertIsNone(LogEntry.objects.get(title="Zonder soort").category)
+
+    def test_export_csv(self):
+        LogEntry.objects.create(user=self.fan, event=self.past, rating=8, note="Loud")
+        LogEntry.objects.create(
+            user=self.fan,
+            title="Friend's band",
+            venue_name="Kneipe Eck",
+            city_name="Leipzig",
+            date=timezone.localdate() - timedelta(days=5),
+            rating=7,
+            note="Free",
+        )
+        response = self.client.get(reverse("logbook:export_csv"))
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        self.assertEqual(response["Content-Disposition"], 'attachment; filename="liveaux-log.csv"')
+        rows = list(csv.DictReader(io.StringIO(response.content.decode())))
+        self.assertEqual(list(rows[0].keys()), ["date", "title", "category", "venue", "city", "rating", "note"])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["title"], "Friend's band")
+        self.assertEqual(rows[0]["category"], "")
+        self.assertEqual((rows[0]["venue"], rows[0]["city"], rows[0]["rating"]), ("Kneipe Eck", "Leipzig", "7"))
+        self.assertEqual(rows[1]["title"], "Punk Night")
+        self.assertEqual(rows[1]["category"], "Music")
+        self.assertEqual((rows[1]["venue"], rows[1]["city"]), ("SO36", "Berlin"))
+        self.assertEqual((rows[1]["date"], rows[1]["rating"], rows[1]["note"]), (timezone.localtime(self.past.starts_at).date().isoformat(), "8", "Loud"))
+
+    def test_export_csv_category_of_free_entry(self):
+        LogEntry.objects.create(user=self.fan, title="Kinoabend", category=Category.objects.get(slug="film"), date=timezone.localdate())
+        text = self.client.get(reverse("logbook:export_csv")).content.decode()
+        self.assertEqual(next(csv.DictReader(io.StringIO(text)))["category"], "Film")
+
+    def test_export_csv_needs_login(self):
+        self.client.logout()
+        url = reverse("logbook:export_csv")
+        self.assertRedirects(self.client.get(url), f"{reverse('account_login')}?next={url}")
+
+    def test_export_csv_only_own_entries(self):
+        LogEntry.objects.create(user=self.fan, event=self.past, note="mine")
+        LogEntry.objects.create(user=self.other, title="Someone else's", date=timezone.localdate(), note="theirs")
+        text = self.client.get(reverse("logbook:export_csv")).content.decode()
+        self.assertIn("mine", text)
+        self.assertNotIn("theirs", text)
+        self.assertNotIn("Someone else", text)
+
+    def test_free_form_prefills_venue_and_city(self):
+        url = reverse("logbook:add")
+        response = self.client.get(f"{url}?venue=SO36&city=Berlin&title=Tomorrow&note=Secret")
+        self.assertContains(response, 'value="SO36"')
+        self.assertContains(response, 'value="Berlin"')
+        # Other keys are ignored.
+        self.assertNotContains(response, 'value="Tomorrow"')
+        self.assertNotContains(response, "Secret")
+
+    def test_free_form_truncates_prefill(self):
+        response = self.client.get(f"{reverse('logbook:add')}?venue={'a' * 250}&city={'b' * 150}")
+        self.assertContains(response, f'value="{"a" * 200}"')
+        self.assertNotContains(response, "a" * 201)
+        self.assertContains(response, f'value="{"b" * 100}"')
+        self.assertNotContains(response, "b" * 101)
+
+    def test_log_another_evening_link_on_free_entry(self):
+        entry = LogEntry.objects.create(user=self.fan, title="Jam", venue_name="SO36", city_name="Berlin", date=timezone.localdate())
+        page = self.client.get(entry.get_edit_url())
+        self.assertContains(page, f'href="{reverse("logbook:add")}?venue=SO36&amp;city=Berlin"')
+        self.assertContains(page, "Log another evening here")
+        # No link for an entry without a venue or for an event in the agenda.
+        no_venue = LogEntry.objects.create(user=self.fan, title="Walk", date=timezone.localdate())
+        self.assertNotContains(self.client.get(no_venue.get_edit_url()), "Log another evening here")
+        event_entry = LogEntry.objects.create(user=self.fan, event=self.past)
+        self.assertNotContains(self.client.get(event_entry.get_edit_url()), "Log another evening here")
+
+    def test_log_another_with_same_place_and_date(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(
+            reverse("logbook:add"),
+            {
+                "title": "Friend's band",
+                "venue_name": "Kneipe Eck",
+                "city_name": "Berlin",
+                "date": yesterday.isoformat(),
+                "rating": "8",
+                "note": "",
+                "another": "1",
+            },
+        )
+        expected = f"{reverse('logbook:add')}?{urlencode({'date': yesterday.isoformat(), 'venue': 'Kneipe Eck', 'city': 'Berlin'})}"
+        self.assertRedirects(response, expected)
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.title, entry.day), ("Friend's band", yesterday))
+        page = self.client.get(response.url)
+        form = page.context["form"]
+        self.assertEqual(form["venue_name"].value(), "Kneipe Eck")
+        self.assertEqual(form["city_name"].value(), "Berlin")
+        self.assertEqual(form["date"].value(), yesterday)
+        # Title, rating and note are not carried over.
+        self.assertFalse(form["title"].value())
+        self.assertIsNone(form["rating"].value())
+        self.assertFalse(form["note"].value())
+        self.assertContains(page, 'name="another" value="1"')
+        self.assertContains(page, "Add and log another")
+
+    def test_log_another_leaves_empty_venue_and_city_out(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Walk", "date": yesterday.isoformat(), "venue_name": "", "city_name": "", "another": "1"},
+        )
+        self.assertRedirects(response, f"{reverse('logbook:add')}?{urlencode({'date': yesterday.isoformat()})}")
+
+    def test_add_ignores_invalid_or_future_prefill_date(self):
+        for value in ("not-a-date", "20250101", (timezone.localdate() + timedelta(days=1)).isoformat()):
+            page = self.client.get(reverse("logbook:add"), {"date": value, "venue": "SO36", "city": "Berlin"})
+            form = page.context["form"]
+            self.assertIsNone(form["date"].value(), value)
+            self.assertEqual(form["venue_name"].value(), "SO36")
+            self.assertEqual(form["city_name"].value(), "Berlin")
+        # Without another, a valid post still goes to the log as before.
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Solo", "date": timezone.localdate().isoformat()},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+
+    def test_add_has_no_log_another_button_when_editing(self):
+        entry = LogEntry.objects.create(user=self.fan, event=self.past)
+        self.assertNotContains(self.client.get(entry.get_edit_url()), "Add and log another")
+
     def test_free_form_suggests_venues_and_cities(self):
         LogEntry.objects.create(user=self.fan, title="Jam", venue_name="Kneipe Eck", city_name="Leipzig", date=timezone.localdate())
         LogEntry.objects.create(user=self.other, title="Secret", venue_name="Someone Else's Flat", city_name="Utrecht", date=timezone.localdate())
@@ -145,6 +292,46 @@ class LogbookTests(TestCase):
         self.assertNotContains(response, "fan@example.com")
         self.assertNotContains(response, "Edit")
 
+    def test_search_own_log(self):
+        LogEntry.objects.create(user=self.fan, event=self.past)
+        LogEntry.objects.create(
+            user=self.fan, title="House party", venue_name="SO36", city_name="Berlin", date=timezone.localdate()
+        )
+        LogEntry.objects.create(
+            user=self.fan, title="Lisbon gig", venue_name="Musicbox", city_name="Lisboa", date=datetime(2020, 8, 9).date()
+        )
+        url = reverse("logbook:mine")
+        response = self.client.get(url, {"q": "o36"})
+        self.assertEqual([e.display_title for e in response.context["entries"]], ["House party", "Punk Night"])
+        self.assertEqual(response.context["q"], "o36")
+        # Years come from all entries, so the year chips stay.
+        self.assertContains(response, 'href="/me/log/2020/"')
+        self.assertContains(response, 'name="q" value="o36"')
+        self.assertContains(response, "Clear")
+        # Case doesn't matter; the note is searched too.
+        self.assertContains(self.client.get(url, {"q": "MUSICBOX"}), "Lisbon gig")
+        LogEntry.objects.filter(title="Lisbon gig").update(note="Great sound")
+        response = self.client.get(url, {"q": "GREAT SOUND"})
+        self.assertEqual([e.display_title for e in response.context["entries"]], ["Lisbon gig"])
+        # No result shows the empty text and no entries.
+        response = self.client.get(url, {"q": "zzzznothing"})
+        self.assertContains(response, "Nothing in your log matches “zzzznothing”.")
+        self.assertFalse(response.context["entries"])
+
+    def test_search_ignored_on_public_log(self):
+        LogEntry.objects.create(user=self.fan, event=self.past)
+        LogEntry.objects.create(
+            user=self.fan, title="Lisbon gig", venue_name="Musicbox", date=timezone.localdate()
+        )
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]), {"q": "musicbox"})
+        self.assertEqual(len(response.context["entries"]), 2)
+        self.assertContains(response, "Punk Night")
+        self.assertContains(response, "Lisbon gig")
+        self.assertNotContains(response, 'name="q"')
+
     def test_attended_needs_post_and_login(self):
         url = reverse("logbook:attended", args=[self.past.pk])
         self.assertEqual(self.client.get(url).status_code, 405)
@@ -156,6 +343,119 @@ class LogbookTests(TestCase):
         self.assertContains(self.client.get(reverse("accounts:dashboard")), "Were you there?")
         LogEntry.objects.create(user=self.fan, event=self.past)
         self.assertNotContains(self.client.get(reverse("accounts:dashboard")), "Were you there?")
+
+
+class ImportTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("fan@example.com", "pw")
+        cls.other = User.objects.create_user("other@example.com", "pw")
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+
+    def upload(self, text, name="log.csv"):
+        return self.client.post(
+            reverse("logbook:import"),
+            {"file": SimpleUploadedFile(name, text.encode("utf-8"), content_type="text/csv")},
+        )
+
+    def test_valid_rows_become_free_entries(self):
+        response = self.upload(
+            "\ufeff Date , TITLE ,category,Venue,City,Rating,Note,other\n"
+            "2025-03-01,Punk Night,music,SO36,Berlin,8,Loud,fine\n"
+            "2025-04-02,Play,,,Leipzig,11,,skip rating\n"
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entries = list(self.fan.log_entries.order_by("date"))
+        self.assertEqual(len(entries), 2)
+        first, second = entries
+        self.assertIsNone(first.event)
+        self.assertEqual(
+            (first.title, first.venue_name, first.city_name, first.date.isoformat(), first.rating, first.note),
+            ("Punk Night", "SO36", "Berlin", "2025-03-01", 8, "Loud"),
+        )
+        self.assertEqual((second.title, second.rating, second.note), ("Play", None, ""))
+        self.assertFalse(self.other.log_entries.exists())
+
+    def test_truncates_long_fields(self):
+        self.upload(
+            "date,title,venue,city,note\n"
+            f"2025-03-01,{'t' * 250},{'v' * 250},{'c' * 150},{'n' * 300}\n"
+        )
+        entry = LogEntry.objects.get()
+        self.assertEqual(
+            (len(entry.title), len(entry.venue_name), len(entry.city_name), len(entry.note)),
+            (200, 200, 100, 280),
+        )
+
+    def test_skips_bad_rows(self):
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        response = self.upload(
+            "date,title\n"
+            f"{tomorrow},Tomorrow\n"
+            "2025-13-40,Bad date\n"
+            ",No date\n"
+            "2025-03-01,\n"
+            "2025-03-02,Fine\n"
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("logbook:mine"))
+        self.assertEqual([e.title for e in self.fan.log_entries.all()], ["Fine"])
+        self.assertContains(self.client.get(reverse("logbook:mine")), "Import done: 1 added, 4 skipped.")
+
+    def test_importing_twice_adds_nothing(self):
+        text = "date,title\n2025-03-01,Punk Night\n2025-04-02,Friend's Band\n"
+        self.upload(text)
+        self.upload(text)
+        self.assertEqual(self.fan.log_entries.count(), 2)
+        # An entry already in the log, with different capitals, is skipped too.
+        LogEntry.objects.create(user=self.fan, title="PUNK NIGHT", date=datetime(2025, 5, 5).date())
+        self.upload("date,title\n2025-05-05,punk night\n")
+        self.assertEqual(self.fan.log_entries.count(), 3)
+
+    def test_reimport_does_not_double_agenda_entries(self):
+        category = Category.objects.get(slug="music")
+        venue = Venue.objects.create(name="SO36", city=City.objects.get_or_create(name="Berlin")[0])
+        event = Event.objects.create(category=category, venue=venue, title="Punk Night", starts_at=local(2025, 3, 1, 20))
+        LogEntry.objects.create(user=self.fan, event=event)
+        self.upload("date,title\n2025-03-01,punk night\n")
+        self.assertEqual(self.fan.log_entries.count(), 1)
+
+    def test_oversized_cell_shows_error(self):
+        response = self.upload(f"date,title\n2025-03-01,{'x' * 200_000}\n")
+        self.assertContains(response, "recognise this file")
+        self.assertFalse(self.fan.log_entries.exists())
+
+    def test_unrecognised_file_shows_error(self):
+        response = self.upload("name,year\nFilm,2001\n")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "liveaux doesn&#x27;t recognise this file. It needs at least the columns date and title.")
+        self.assertFalse(self.fan.log_entries.exists())
+
+    def test_import_needs_login(self):
+        self.client.logout()
+        url = reverse("logbook:import")
+        self.assertRedirects(self.client.get(url), f"{reverse('account_login')}?next={url}")
+        self.assertRedirects(self.upload("date,title\n2025-03-01,Punk Night\n"), f"{reverse('account_login')}?next={url}")
+        self.assertFalse(LogEntry.objects.exists())
+
+    def test_import_goes_to_logged_in_user_only(self):
+        LogEntry.objects.create(user=self.other, title="Theirs", date=datetime(2025, 1, 1).date())
+        self.upload("date,title\n2025-03-01,Mine\n")
+        self.assertEqual([e.title for e in self.fan.log_entries.all()], ["Mine"])
+        self.assertEqual([e.title for e in self.other.log_entries.all()], ["Theirs"])
+
+    def test_import_page_has_link_on_own_log_only(self):
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.assertContains(self.client.get(reverse("logbook:mine")), reverse("logbook:import"))
+        page = self.client.get(reverse("logbook:import"))
+        self.assertContains(page, "Your log")
+        self.assertContains(page, 'enctype="multipart/form-data"')
+        self.assertContains(page, "<code>date</code> (YYYY-MM-DD)")
+        self.client.force_login(self.other)
+        self.assertNotContains(self.client.get(reverse("logbook:public", args=[self.fan.pk])), reverse("logbook:import"))
 
 
 class YearTests(TestCase):
@@ -211,6 +511,36 @@ class YearTests(TestCase):
         self.assertEqual(stats["months"][2]["count"], 3)
         self.assertContains(response, "Lisbon gig")
 
+    def test_top_cities(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertEqual(response.context["stats"]["top_cities"], [("Berlin", 3), ("Hamburg", 1)])
+        self.assertContains(response, '<h2 class="month-heading">Cities</h2>')
+
+    def test_top_cities_merges_case_and_hides_single_city(self):
+        user = User.objects.create_user("cities@example.com", "pw")
+        LogEntry.objects.create(user=user, title="A", city_name="Berlin", date=datetime(2026, 6, 2).date())
+        LogEntry.objects.create(user=user, title="B", city_name="berlin", date=datetime(2026, 6, 1).date())
+        self.client.force_login(user)
+        stats = self.client.get(reverse("logbook:my_year", args=[2026])).context["stats"]
+        self.assertEqual(stats["city_count"], 1)
+        self.assertEqual(stats["top_cities"], [("Berlin", 2)])
+
+        LogEntry.objects.create(user=user, title="C", city_name="Berlin", date=datetime(2026, 6, 3).date())
+        response = self.client.get(reverse("logbook:my_year", args=[2026]))
+        self.assertNotContains(response, '<h2 class="month-heading">Cities</h2>')
+
+    def test_year_overview_counts_free_entry_category(self):
+        film = Category.objects.get(slug="film")
+        event = Event.objects.create(
+            category=film, title="Filmfest", venue=Venue.objects.first(), starts_at=local(2025, 6, 2, 20)
+        )
+        LogEntry.objects.create(user=self.fan, event=event)
+        LogEntry.objects.create(user=self.fan, title="Openluchtfilm", category=film, date=datetime(2025, 6, 1).date())
+        self.client.force_login(self.fan)
+        stats = self.client.get(reverse("logbook:my_year", args=[2025])).context["stats"]
+        self.assertEqual([(c.slug, n) for c, n in stats["categories"]], [("music", 4), ("film", 2)])
+
     def test_empty_year(self):
         self.client.force_login(self.fan)
         self.assertContains(self.client.get(reverse("logbook:my_year", args=[2010])), "Nothing logged in 2010")
@@ -221,3 +551,35 @@ class YearTests(TestCase):
         response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
         self.assertContains(response, "A liveaux fan")
         self.assertEqual(self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2010])).status_code, 404)
+
+    def test_home_check_ins_on_own_year(self):
+        item = Item.objects.create(media_type=MediaType.GAME, title="Hades", created_by=self.fan)
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 2, 1, 20))
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 9, 1, 20))
+        Play.objects.create(user=self.fan, item=item, played_at=local(2023, 6, 1, 20))
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertEqual(response.context["home_count"], 2)
+        self.assertContains(response, 'href="/me/diary/"')
+        self.assertContains(response, "2 check-ins at home")
+        # A year without log entries still shows the line above the empty note.
+        response = self.client.get(reverse("logbook:my_year", args=[2023]))
+        self.assertContains(response, "1 check-in at home")
+        self.assertContains(response, "Nothing logged in 2023")
+
+    def test_no_home_line_without_check_ins(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertEqual(response.context["home_count"], 0)
+        self.assertNotContains(response, "at home")
+
+    def test_public_year_never_shows_home_check_ins(self):
+        item = Item.objects.create(media_type=MediaType.GAME, title="Hades", created_by=self.fan)
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 2, 1, 20))
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
+        self.assertContains(response, "A liveaux fan")
+        self.assertIsNone(response.context["home_count"])
+        self.assertNotContains(response, "at home")

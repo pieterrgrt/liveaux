@@ -109,7 +109,7 @@ def export_data(request):
         "log": [
             {
                 "event": e.display_title,
-                "category": e.event.category.name if e.event else "",
+                "category": e.display_category.name if e.display_category else "",
                 "venue": e.display_venue,
                 "city": e.display_city,
                 "date": _local(e.event.starts_at) if e.event else (e.date.isoformat() if e.date else None),
@@ -117,7 +117,7 @@ def export_data(request):
                 "note": e.note,
                 "logged_at": _local(e.created_at),
             }
-            for e in user.log_entries.select_related("event__venue", "event__category")
+            for e in user.log_entries.select_related("event__venue", "event__category", "category")
         ],
         "saved_events": [
             {"event": e.title, "venue": e.venue.name, "date": _local(e.starts_at)}

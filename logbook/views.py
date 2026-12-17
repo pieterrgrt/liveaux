@@ -1,16 +1,22 @@
 import calendar
 from collections import Counter
+from datetime import date
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from events.models import Event
+from library.models import Play
 
-from .forms import FreeLogEntryForm, LogEntryForm
+from . import exports, imports
+from .forms import FreeLogEntryForm, LogEntryForm, LogImportForm
 from .models import LogEntry
 
 
@@ -20,7 +26,9 @@ def _entries(user, is_own=True):
     Others don't see entries for events that a moderator hid.
     """
     entries = user.log_entries if is_own else user.log_entries.exclude(event__is_hidden=True)
-    entries = list(entries.select_related("event__venue__city", "event__category").prefetch_related("event__artists"))
+    entries = list(
+        entries.select_related("event__venue__city", "event__category", "category").prefetch_related("event__artists")
+    )
     for entry in entries:
         entry.year = entry.day.year
     return entries
@@ -48,15 +56,51 @@ def attended(request, pk):
     return redirect(entry.get_edit_url())
 
 
+def _valid_past_date(value):
+    """Parse a YYYY-MM-DD date from a query string, ignoring malformed or future dates."""
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        return None
+    if len(value) != 10 or parsed > timezone.localdate():
+        return None
+    return parsed
+
+
 @login_required
 def add(request):
     """Log an evening out that isn't in the agenda."""
-    form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user))
+    initial = {}
+    if request.method == "GET":
+        initial["venue_name"] = request.GET.get("venue", "")[:200]
+        initial["city_name"] = request.GET.get("city", "")[:100]
+        parsed_date = _valid_past_date(request.GET.get("date", ""))
+        if parsed_date:
+            initial["date"] = parsed_date
+    form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user), initial=initial)
     if request.method == "POST" and form.is_valid():
         entry = form.save()
         messages.success(request, f"{entry.title} is in your log.")
+        if request.POST.get("another"):
+            params = {"date": entry.date.isoformat(), "venue": entry.venue_name, "city": entry.city_name}
+            query = urlencode({key: value for key, value in params.items() if value})
+            return redirect(f"{reverse('logbook:add')}?{query}")
         return redirect("logbook:mine")
     return render(request, "logbook/entry_form.html", {"form": form, "entry": None})
+
+
+@login_required
+def import_view(request):
+    form = LogImportForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            created, skipped = imports.import_csv(request.user, form.cleaned_data["file"])
+        except imports.ImportFailed as error:
+            form.add_error("file", str(error))
+        else:
+            messages.success(request, f"Import done: {created} added, {skipped} skipped.")
+            return redirect("logbook:mine")
+    return render(request, "logbook/import.html", {"form": form})
 
 
 @login_required
@@ -82,16 +126,35 @@ def delete(request, pk):
 
 def _log_page(request, owner, is_own):
     entries = _entries(owner, is_own)
+    years = _years(entries)
+    q = request.GET.get("q", "").strip()[:100] if is_own else ""
+    if q:
+        needle = q.casefold()
+        entries = [
+            e
+            for e in entries
+            if any(
+                needle in (value or "").casefold()
+                for value in (e.display_title, e.display_venue, e.display_city, e.note)
+            )
+        ]
     return render(
         request,
         "logbook/log.html",
-        {"owner": owner, "entries": entries, "years": _years(entries), "is_own": is_own},
+        {"owner": owner, "entries": entries, "years": years, "is_own": is_own, "q": q},
     )
 
 
 @login_required
 def mine(request):
     return _log_page(request, request.user, is_own=True)
+
+
+@login_required
+def export_csv(request):
+    response = HttpResponse(exports.export_csv(request.user), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="liveaux-log.csv"'
+    return response
 
 
 def _public_owner(pk):
@@ -113,8 +176,14 @@ def year_stats(entries):
     # Venues and cities count by name, so a free entry at a venue in the agenda counts with it.
     venues = Counter(e.display_venue for e in entries if e.display_venue)
     venue_links = {e.event.venue.name: e.event.venue.get_absolute_url() for e in entries if e.event}
-    categories = Counter(e.event.category for e in entries if e.event)
-    cities = Counter(e.display_city.casefold() for e in entries if e.display_city)
+    categories = Counter(e.display_category for e in entries if e.display_category)
+    cities = Counter()
+    city_names = {}
+    for e in entries:
+        if e.display_city:
+            key = e.display_city.casefold()
+            city_names.setdefault(key, e.display_city)
+            cities[key] += 1
     artists = Counter(artist for e in entries if e.event for artist in e.event.artists.all())
     ratings = [e.rating for e in entries if e.rating]
     months = Counter(e.day.month for e in entries)
@@ -124,6 +193,7 @@ def year_stats(entries):
         "venue_count": len(venues),
         "city_count": len(cities),
         "top_venues": [(name, venue_links.get(name), count) for name, count in venues.most_common(5)],
+        "top_cities": [(city_names[key], count) for key, count in cities.most_common(5)],
         "categories": categories.most_common(),
         "top_artists": artists.most_common(5),
         "average_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
@@ -147,6 +217,7 @@ def _year_page(request, owner, year, is_own):
     entries = [e for e in all_entries if e.year == year]
     if not entries and not is_own:
         raise Http404
+    home_count = Play.objects.filter(user=owner, played_at__year=year).count() if is_own else None
     return render(
         request,
         "logbook/year.html",
@@ -157,6 +228,7 @@ def _year_page(request, owner, year, is_own):
             "entries": sorted(entries, key=_sort_key),
             "stats": year_stats(entries),
             "is_own": is_own,
+            "home_count": home_count,
         },
     )
 
