@@ -2,6 +2,8 @@
 
 {% block title %}This week in {{ city.name }} — liveaux{% endblock %}
 
+{% block extra_head %}{% with name=city.name %}{% include "social/_meta.html" with title="This week in "|add:name description="Day by day: events in "|add:name|add:" over the next seven days, and what runs all week." %}{% endwith %}{% endblock %}
+
 {% block content %}
 <header class="page-head">
   <p class="eyebrow">{{ today|date:"j M" }} – {{ last_day|date:"j M" }}</p>

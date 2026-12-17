@@ -2,6 +2,8 @@
 
 {% block title %}{{ page.name }} — liveaux{% endblock %}
 
+{% block extra_head %}{% include "social/_meta.html" with title=page.name description=page.description|default:page.address %}{% endblock %}
+
 {% block content %}
 <a class="back" href="{% url 'events:event_list' %}">What's on</a>
 

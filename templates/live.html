@@ -2,6 +2,8 @@
 
 {% block title %}Live — liveaux{% endblock %}
 
+{% block extra_head %}{% include "social/_meta.html" with title="Out this week in Berlin" description="Events in Berlin over the next seven days: save what you want to see and log where you have been." %}{% endblock %}
+
 {% block content %}
 <header class="page-head">
   <p class="eyebrow">{% now "l j F" %}</p>

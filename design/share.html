@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Source of events/static/events/share.png, the link preview image (1200 x 630).
+     Serve the repository root (python3 -m http.server), open /design/share.html at 1200 x 630 and take a screenshot. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>liveaux share image</title>
+<style>
+  @font-face { font-family: "Inter"; font-weight: 100 900; src: url("../events/static/events/fonts/inter-latin.woff2") format("woff2"); }
+  * { box-sizing: border-box; margin: 0; }
+  body { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #fff; color: #0a0a0a; font-family: "Inter", sans-serif; }
+  svg { position: absolute; left: 100px; top: 52px; width: 1000px; }
+  .live { color: #ff4f00; } .aux { color: #3b2cf6; }
+  svg g { fill: currentColor; } svg [stroke-width] { stroke: currentColor; }
+  .panel { position: absolute; bottom: 0; width: 600px; padding: 0 36px 34px; display: flex; align-items: flex-end; justify-content: space-between; font-size: 30px; font-weight: 700; letter-spacing: -0.01em; }
+  .panel-live { left: 0; height: 148px; background: #ff4f00; }
+  .panel-aux { right: 0; height: 112px; background: #3b2cf6; color: #fff; }
+  .arrow { font-size: 40px; line-height: 1; }
+</style>
+<svg viewBox="0 0 358 136" aria-hidden="true"><g class="live"><rect width="17" height="92"/><rect x="24" y="8" width="17" height="17"/><rect x="24" y="34" width="17" height="58"/><polygon points="48,34 65,34 71,70 77,34 94,34 80,92 62,92"/><rect y="100" width="140" height="6"/></g><g transform="rotate(16 140 100)"><path d="M151.3 76.3 A22 22 0 1 0 144.1 87.9" fill="none" stroke-width="14"/><rect x="108" y="65" width="44" height="11"/></g><g class="aux"><circle cx="213" cy="93" r="22" fill="none" stroke-width="14"/><rect x="228" y="64" width="14" height="58"/><path d="M256 64 V97 A18 18 0 0 0 292 97 V64" fill="none" stroke-width="14"/><rect x="285" y="64" width="14" height="58"/><polygon points="306,64 323,64 358,122 341,122"/><polygon points="341,64 358,64 323,122 306,122"/><rect x="140" y="130" width="218" height="6"/></g></svg>
+<div class="panel panel-live"><span>Out in the city</span><span class="arrow">↗</span></div>
+<div class="panel panel-aux"><span>At home</span><span class="arrow">↘</span></div>
+</html>
