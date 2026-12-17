@@ -9,6 +9,7 @@
   <p class="eyebrow">{% if is_own %}Your{% else %}{{ owner.public_name }}'s{% endif %} year in review</p>
   <h1>{{ year }}</h1>
   <p class="page-meta">{{ stats.count }} event{{ stats.count|pluralize }}</p>
+  {% if is_own and home_count %}<p class="page-meta"><a href="{% url 'library:diary' %}">{{ home_count }} check-in{{ home_count|pluralize }} at home</a></p>{% endif %}
 </header>
 
 {% if years|length > 1 %}

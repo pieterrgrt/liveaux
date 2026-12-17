@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from accounts.models import User
 from events.models import Artist, Category, City, Event, Venue
+from library.models import Item, MediaType, Play
 
 from .models import LogEntry
 
@@ -240,3 +241,35 @@ class YearTests(TestCase):
         response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
         self.assertContains(response, "A liveaux fan")
         self.assertEqual(self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2010])).status_code, 404)
+
+    def test_home_check_ins_on_own_year(self):
+        item = Item.objects.create(media_type=MediaType.GAME, title="Hades", created_by=self.fan)
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 2, 1, 20))
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 9, 1, 20))
+        Play.objects.create(user=self.fan, item=item, played_at=local(2023, 6, 1, 20))
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertEqual(response.context["home_count"], 2)
+        self.assertContains(response, 'href="/me/diary/"')
+        self.assertContains(response, "2 check-ins at home")
+        # A year without log entries still shows the line above the empty note.
+        response = self.client.get(reverse("logbook:my_year", args=[2023]))
+        self.assertContains(response, "1 check-in at home")
+        self.assertContains(response, "Nothing logged in 2023")
+
+    def test_no_home_line_without_check_ins(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertEqual(response.context["home_count"], 0)
+        self.assertNotContains(response, "at home")
+
+    def test_public_year_never_shows_home_check_ins(self):
+        item = Item.objects.create(media_type=MediaType.GAME, title="Hades", created_by=self.fan)
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 2, 1, 20))
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
+        self.assertContains(response, "A liveaux fan")
+        self.assertIsNone(response.context["home_count"])
+        self.assertNotContains(response, "at home")
