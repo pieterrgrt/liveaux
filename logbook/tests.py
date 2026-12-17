@@ -1,3 +1,5 @@
+import csv
+import io
 from datetime import datetime, timedelta
 
 from django.test import TestCase
@@ -92,6 +94,44 @@ class LogbookTests(TestCase):
         # De formulieronde zonder soort werkt nog.
         self.client.post(reverse("logbook:add"), {"title": "Zonder soort", "category": "", "date": yesterday.isoformat()})
         self.assertIsNone(LogEntry.objects.get(title="Zonder soort").category)
+
+    def test_export_csv(self):
+        LogEntry.objects.create(user=self.fan, event=self.past, rating=8, note="Loud")
+        LogEntry.objects.create(
+            user=self.fan,
+            title="Friend's band",
+            venue_name="Kneipe Eck",
+            city_name="Leipzig",
+            date=timezone.localdate() - timedelta(days=5),
+            rating=7,
+            note="Free",
+        )
+        response = self.client.get(reverse("logbook:export_csv"))
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        self.assertEqual(response["Content-Disposition"], 'attachment; filename="liveaux-log.csv"')
+        rows = list(csv.DictReader(io.StringIO(response.content.decode())))
+        self.assertEqual(list(rows[0].keys()), ["date", "title", "category", "venue", "city", "rating", "note"])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["title"], "Friend's band")
+        self.assertEqual(rows[0]["category"], "")
+        self.assertEqual((rows[0]["venue"], rows[0]["city"], rows[0]["rating"]), ("Kneipe Eck", "Leipzig", "7"))
+        self.assertEqual(rows[1]["title"], "Punk Night")
+        self.assertEqual(rows[1]["category"], "Music")
+        self.assertEqual((rows[1]["venue"], rows[1]["city"]), ("SO36", "Berlin"))
+        self.assertEqual((rows[1]["date"], rows[1]["rating"], rows[1]["note"]), (timezone.localtime(self.past.starts_at).date().isoformat(), "8", "Loud"))
+
+    def test_export_csv_needs_login(self):
+        self.client.logout()
+        url = reverse("logbook:export_csv")
+        self.assertRedirects(self.client.get(url), f"{reverse('account_login')}?next={url}")
+
+    def test_export_csv_only_own_entries(self):
+        LogEntry.objects.create(user=self.fan, event=self.past, note="mine")
+        LogEntry.objects.create(user=self.other, title="Someone else's", date=timezone.localdate(), note="theirs")
+        text = self.client.get(reverse("logbook:export_csv")).content.decode()
+        self.assertIn("mine", text)
+        self.assertNotIn("theirs", text)
+        self.assertNotIn("Someone else", text)
 
     def test_free_form_suggests_venues_and_cities(self):
         LogEntry.objects.create(user=self.fan, title="Jam", venue_name="Kneipe Eck", city_name="Leipzig", date=timezone.localdate())
