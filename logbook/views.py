@@ -9,6 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from events.models import Event
+from library.models import Play
 
 from .forms import FreeLogEntryForm, LogEntryForm
 from .models import LogEntry
@@ -147,6 +148,7 @@ def _year_page(request, owner, year, is_own):
     entries = [e for e in all_entries if e.year == year]
     if not entries and not is_own:
         raise Http404
+    home_count = Play.objects.filter(user=owner, played_at__year=year).count() if is_own else None
     return render(
         request,
         "logbook/year.html",
@@ -157,6 +159,7 @@ def _year_page(request, owner, year, is_own):
             "entries": sorted(entries, key=_sort_key),
             "stats": year_stats(entries),
             "is_own": is_own,
+            "home_count": home_count,
         },
     )
 
