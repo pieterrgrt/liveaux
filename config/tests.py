@@ -37,3 +37,33 @@ class RouteTests(TestCase):
 
     def test_privacy(self):
         self.assertEqual(self.client.get("/privacy/").status_code, 200)
+
+
+class LinkPreviewTests(TestCase):
+    """Pages people share have a title, a description and the liveaux share image (issue #16)."""
+
+    def test_overview_and_agenda_pages_have_link_previews(self):
+        from events.models import City
+
+        city = City.objects.create(name="Berlin", slug="berlin")
+        for url, title in [
+            ("/", "liveaux"),
+            ("/live/", "Out this week in Berlin"),
+            ("/aux/", "Aux: your library at home"),
+            ("/whats-on/", "What's on in Berlin"),
+            (city.get_absolute_url(), "This week in Berlin"),
+        ]:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertContains(response, f'<meta property="og:title" content="{title}">', html=False)
+                self.assertContains(response, 'name="description"')
+                self.assertContains(response, 'property="og:image" content="http://testserver/static/events/share')
+                self.assertContains(response, '<meta property="og:image:width" content="1200">')
+                self.assertContains(response, 'content="summary_large_image"')
+
+    def test_share_image_is_1200_by_630(self):
+        from pathlib import Path
+
+        data = (Path(__file__).resolve().parent.parent / "events/static/events/share.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual((int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")), (1200, 630))
