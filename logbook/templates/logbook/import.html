@@ -12,8 +12,10 @@
 <form class="form" method="post" enctype="multipart/form-data">
   {% csrf_token %}
   {% include "_form_fields.html" %}
-  <div class="form-actions"><button type="submit" class="button">Import</button></div>
+  <div class="form-actions"><button type="submit" class="button">Check file</button></div>
 </form>
 
-<p class="help"><code>date</code> (YYYY-MM-DD), <code>title</code>, <code>venue</code>, <code>city</code>, <code>rating</code> (1–10), <code>note</code></p>
+<p class="help">A CSV file with the columns <code>date</code> and <code>title</code>, and if you have them <code>category</code>, <code>venue</code>, <code>city</code>, <code>rating</code> (1–10) and <code>note</code>. Separated by <code>,</code> or <code>;</code> or tabs.</p>
+<p class="help">Dates: <code>YYYY-MM-DD</code>, <code>DD-MM-YYYY</code>, <code>DD.MM.YYYY</code> or <code>DD/MM/YYYY</code>.</p>
+<p class="help">You see what will be added before anything is saved.</p>
 {% endblock %}

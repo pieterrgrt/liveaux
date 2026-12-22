@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Import — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<a class="back" href="{% url 'logbook:import' %}">Choose another file</a>
+<header class="page-head">
+  <h1>Import</h1>
+  <p class="page-meta">{{ plan.new_count }} new · {{ plan.duplicate_count }} already in your log · {{ plan.invalid_count }} can't be read</p>
+</header>
+
+{% if plan.truncated %}<p class="help">Only the first {{ max_rows }} rows of the file were read.</p>{% endif %}
+{% if plan.new_count %}
+<form class="form" method="post">
+  {% csrf_token %}
+  <input type="hidden" name="confirm" value="{{ plan_id }}">
+  <div class="form-actions"><button type="submit" class="button">Import {{ plan.new_count }} entr{{ plan.new_count|pluralize:"y,ies" }}</button></div>
+</form>
+{% else %}
+<p class="empty">There is nothing new in this file.</p>
+{% endif %}
+
+{% if problems %}
+<h2 class="month-heading">Skipped rows{% if plan.problems|length > problems|length %} <span class="muted">first {{ problems|length }} of {{ plan.problems|length }}</span>{% endif %}</h2>
+<ul class="rows">
+  {% for row in problems %}
+  <li class="row row-plain">
+    <div class="row-main">
+      <h3 class="row-title">{{ row.title|default:"—" }}</h3>
+      <p class="row-sub">{% if row.date %}{{ row.date }} · {% endif %}{{ row.reason }}</p>
+    </div>
+    <div class="row-end"><span class="muted">Row {{ row.number }}</span></div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

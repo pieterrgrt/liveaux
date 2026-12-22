@@ -354,11 +354,20 @@ class ImportTests(TestCase):
     def setUp(self):
         self.client.force_login(self.fan)
 
-    def upload(self, text, name="log.csv"):
+    def check(self, text, name="log.csv"):
+        """The first step: upload a file and see what will happen."""
         return self.client.post(
             reverse("logbook:import"),
             {"file": SimpleUploadedFile(name, text.encode("utf-8"), content_type="text/csv")},
         )
+
+    def confirm(self, checked):
+        return self.client.post(reverse("logbook:import"), {"confirm": checked.context["plan_id"]})
+
+    def upload(self, text):
+        """Both steps, or only the first when there is nothing to confirm."""
+        response = self.check(text)
+        return self.confirm(response) if response.context and response.context.get("plan_id") else response
 
     def test_valid_rows_become_free_entries(self):
         response = self.upload(
@@ -453,9 +462,155 @@ class ImportTests(TestCase):
         page = self.client.get(reverse("logbook:import"))
         self.assertContains(page, "Your log")
         self.assertContains(page, 'enctype="multipart/form-data"')
-        self.assertContains(page, "<code>date</code> (YYYY-MM-DD)")
+        self.assertContains(page, "<code>YYYY-MM-DD</code>")
+        self.assertContains(page, "<code>category</code>")
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(reverse("logbook:public", args=[self.fan.pk])), reverse("logbook:import"))
+
+    def test_check_saves_nothing_until_confirmed(self):
+        checked = self.check("date,title\n2025-03-01,One\n2025-03-02,Two\nsoon,Three\n")
+        self.assertContains(checked, "2 new · 0 already in your log · 1 can't be read")
+        self.assertContains(checked, "Import 2 entries")
+        self.assertEqual(LogEntry.objects.count(), 0)
+        self.assertRedirects(self.confirm(checked), reverse("logbook:mine"))
+        self.assertEqual(self.fan.log_entries.count(), 2)
+        self.assertNotIn("log_import", self.client.session)
+
+    def test_confirm_twice_adds_nothing_double(self):
+        checked = self.check("date,title\n2025-03-01,One\n")
+        plan = self.client.session["log_import"]
+        self.confirm(checked)
+        response = self.confirm(checked)
+        self.assertRedirects(response, reverse("logbook:import"))
+        # Two requests at the same moment both still see the plan.
+        session = self.client.session
+        session["log_import"] = plan
+        session.save()
+        self.confirm(checked)
+        self.assertContains(self.client.get(reverse("logbook:mine")), "Import done: 0 added, 1 skipped.")
+        self.assertEqual(self.fan.log_entries.count(), 1)
+
+    def test_confirm_without_a_plan(self):
+        response = self.client.post(reverse("logbook:import"), {"confirm": "x"}, follow=True)
+        self.assertRedirects(response, reverse("logbook:import"))
+        self.assertContains(response, "There is no import to confirm.")
+        self.assertFalse(LogEntry.objects.exists())
+
+    def test_confirm_only_the_file_that_was_shown(self):
+        first = self.check("date,title\n2025-03-01,First\n")
+        self.check("date,title\n2025-03-01,Second\n")
+        self.assertRedirects(self.confirm(first), reverse("logbook:import"))
+        self.assertFalse(LogEntry.objects.exists())
+
+    def test_opening_the_form_drops_the_plan(self):
+        self.check("date,title\n2025-03-01,One\n")
+        self.client.get(reverse("logbook:import"))
+        self.assertNotIn("log_import", self.client.session)
+
+    def test_confirm_checks_the_log_again(self):
+        checked = self.check("date,title\n2025-03-01,One\n2025-03-02,Two\n")
+        LogEntry.objects.create(user=self.fan, title="one", date=datetime(2025, 3, 1).date())
+        self.confirm(checked)
+        self.assertEqual(sorted(e.title for e in self.fan.log_entries.all()), ["Two", "one"])
+
+    def test_reason_for_every_skipped_row(self):
+        LogEntry.objects.create(user=self.fan, title="Known", date=datetime(2025, 3, 1).date())
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+        checked = self.check(
+            "date,title\n"
+            "2025-03-01,known\n"
+            "03/14/2025,Month first\n"
+            "\n"
+            f"{tomorrow},Tomorrow\n"
+            "2025-03-02,\n"
+            ",Undated\n"
+            "2025-03-03,Twice\n"
+            "2025-03-03,twice\n"
+        )
+        self.assertEqual(
+            [(row["number"], row["status"], row["reason"]) for row in checked.context["problems"]],
+            [
+                (2, "duplicate", "already in your log"),
+                (3, "invalid", "date not recognised"),
+                (5, "invalid", "date is in the future"),
+                (6, "invalid", "no title"),
+                (7, "invalid", "no date"),
+                (9, "duplicate", "same day and title as an earlier row"),
+            ],
+        )
+        self.assertContains(checked, "03/14/2025 · date not recognised")
+        self.assertContains(checked, "Import 1 entry<")
+
+    def test_nothing_new_has_no_confirm_button(self):
+        checked = self.check("date,title\nsoon,Show\n")
+        self.assertContains(checked, "There is nothing new in this file.")
+        self.assertNotContains(checked, 'name="confirm"')
+        self.assertNotIn("log_import", self.client.session)
+
+    def test_separators(self):
+        for separator in ",;\t":
+            with self.subTest(separator=separator):
+                LogEntry.objects.all().delete()
+                rows = [["date", "title", "city", "note"], ["2025-03-01", "Night, day; dawn", "Berlin", 'Said "hi"']]
+                out = io.StringIO()
+                csv.writer(out, delimiter=separator).writerows(rows)
+                self.upload(out.getvalue())
+                entry = LogEntry.objects.get()
+                self.assertEqual((entry.title, entry.city_name, entry.note), ("Night, day; dawn", "Berlin", 'Said "hi"'))
+
+    def test_date_notations(self):
+        self.upload("date;title\n2025-03-04;A\n04-03-2025;B\n04.03.2025;C\n4/3/2025;D\n")
+        self.assertEqual(
+            [(e.title, e.date.isoformat()) for e in self.fan.log_entries.order_by("title")],
+            [(title, "2025-03-04") for title in "ABCD"],
+        )
+
+    def test_category_by_name(self):
+        count = Category.objects.count()
+        self.upload(f"date,title,category\n2025-03-01,Known,{music().name.upper()}\n2025-03-02,Unknown,Circus maximus\n")
+        self.assertEqual(
+            {e.title: e.category for e in self.fan.log_entries.all()}, {"Known": music(), "Unknown": None}
+        )
+        self.assertEqual(Category.objects.count(), count)
+
+    def test_export_and_import_again(self):
+        venue = Venue.objects.create(name="SO36", city=City.objects.get_or_create(name="Berlin")[0])
+        event = Event.objects.create(category=music(), venue=venue, title="Punk Night", starts_at=local(2025, 3, 1, 20))
+        LogEntry.objects.create(user=self.fan, event=event, rating=9)
+        LogEntry.objects.create(
+            user=self.fan, title="Friend's Band; live", category=music(), venue_name="Kitchen", city_name="Köln",
+            date=datetime(2025, 4, 2).date(), rating=7, note='Loud, "very"\nlate',
+        )
+        url = reverse("logbook:export_csv")
+        exported = self.client.get(url).content
+        self.fan.log_entries.all().delete()
+        self.upload(exported.decode("utf-8"))
+        self.assertEqual(self.fan.log_entries.count(), 2)
+        self.assertEqual(self.client.get(url).content, exported)
+
+    def test_nul_characters_are_dropped(self):
+        self.upload("date,title,note\n2025-03-01,Punk\x00 Night,a\x00b\n")
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.title, entry.note), ("Punk Night", "ab"))
+
+    def test_broken_files_show_the_form_again(self):
+        for content in (b"", b"\n\n", b"\xff\xfe\x00d", b"\x00\x01\x02", b'"date;title', b"date,title\r2025-03-01,A\r"):
+            with self.subTest(content=content):
+                response = self.client.post(
+                    reverse("logbook:import"), {"file": SimpleUploadedFile("log.csv", content, content_type="text/csv")}
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.context["form"].errors)
+
+    def test_large_file(self):
+        lines = [f"no date,Bad {n}" for n in range(30)] + [f"2025-03-01,Good {n}" for n in range(4971)]
+        checked = self.check("date,title\n" + "\n".join(lines) + "\n")
+        self.assertContains(checked, "Import 4970 entries")
+        self.assertContains(checked, "Only the first 5000 rows of the file were read.")
+        self.assertContains(checked, "date not recognised", count=20)
+        self.assertContains(checked, "first 20 of 30")
+        self.confirm(checked)
+        self.assertEqual(self.fan.log_entries.count(), 4970)
 
 
 class YearTests(TestCase):
