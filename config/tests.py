@@ -28,11 +28,24 @@ class RouteTests(TestCase):
         response = self.client.get("/")
         self.assertContains(response, 'rel="apple-touch-icon"')
         self.assertContains(response, "events/icons/icon.svg")
+        self.assertContains(response, 'href="/manifest.webmanifest"')
         # Every page has the logo in the header and the footer, and both sides in the header.
         for page in (response, self.client.get("/live/")):
             self.assertContains(page, 'class="logo-e"', count=2)
             self.assertContains(page, 'href="/live/"')
             self.assertContains(page, 'href="/aux/"')
+
+    def test_icons_at_the_root(self):
+        for path, kind in [
+            ("/favicon.ico", "image/"),
+            ("/icon-192.png", "image/png"),
+            ("/icon-512.png", "image/png"),
+            ("/manifest.webmanifest", "application/manifest+json"),
+        ]:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 200, path)
+            self.assertTrue(response["Content-Type"].startswith(kind), path)
+            response.close()
 
     def test_home_has_every_hour_without_a_script(self):
         response = self.client.get("/")
