@@ -28,12 +28,17 @@ class RouteTests(TestCase):
         response = self.client.get("/")
         self.assertContains(response, 'rel="apple-touch-icon"')
         self.assertContains(response, "events/icons/icon.svg")
-        # The front page is the logo, big, with the two ways in.
-        self.assertContains(response, 'class="logo-e"', count=1)
-        self.assertContains(response, 'href="/live/"')
-        self.assertContains(response, 'href="/aux/"')
-        # Every other page has the logo in the header and the footer.
-        self.assertContains(self.client.get("/live/"), 'class="logo-e"', count=2)
+        # Every page has the logo in the header and the footer, and both sides in the header.
+        for page in (response, self.client.get("/live/")):
+            self.assertContains(page, 'class="logo-e"', count=2)
+            self.assertContains(page, 'href="/live/"')
+            self.assertContains(page, 'href="/aux/"')
+
+    def test_home_has_every_hour_without_a_script(self):
+        response = self.client.get("/")
+        self.assertContains(response, 'class="hour-number"', count=12)
+        self.assertContains(response, 'class="is-now"', count=1)
+        self.assertContains(response, 'type="range"', count=1)
 
     def test_privacy(self):
         self.assertEqual(self.client.get("/privacy/").status_code, 200)

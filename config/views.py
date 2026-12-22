@@ -21,16 +21,39 @@ def _mine(week, user):
     ).distinct()
 
 
+# The front page is an evening from six to five: per hour, something liveaux can keep for you.
+EVENING = [
+    ("18", "aux", "An album or a podcast"),
+    ("19", "aux", "An episode, a chapter, a game"),
+    ("20", "live", "A play, a dance piece, a reading"),
+    ("21", "live", "A concert"),
+    ("22", "live", "A film at the cinema"),
+    ("23", "live", "A club night"),
+    ("00", "live", "The same club night"),
+    ("01", "live", "A second venue, so a second entry"),
+    ("02", "live", "Something that isn't in the agenda"),
+    ("03", "live", "Who was playing, while you remember"),
+    ("04", "live", "A rating, 1 to 10"),
+    ("05", "aux", "A line about it, then an album"),
+]
+
+
 def home(request):
-    """The front page: the logo, big. You choose live (out in the city) or aux (at home)."""
+    """The front page: an evening to slide through, then this week's agenda and your log."""
+    now = timezone.now()
     week = _week()
-    context = {"event_count": week.count()}
+    context = {
+        "evening": [{"time": time, "side": side, "what": what, "now": time == "23"} for time, side, what in EVENING],
+        "event_count": week.count(),
+        "events": week.filter(Q(starts_at__gte=now) | Q(ends_at__gte=now))[:4],
+    }
     if request.user.is_authenticated:
         user = request.user
         context["saved_count"] = _mine(week, user).count()
         next_up = services.up_next(user)[:1]
         context["next_up"] = next_up[0] if next_up else None
         context["in_progress_count"] = user.library_entries.filter(status=Status.IN_PROGRESS).count()
+        context["recent_log"] = user.log_entries.select_related("event__venue__city", "event__category")[:3]
     return render(request, "home.html", context)
 
 

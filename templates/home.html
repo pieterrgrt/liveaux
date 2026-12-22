@@ -1,46 +1,73 @@
 {% extends "base.html" %}
+{% load static %}
 
-{% block extra_head %}{% include "social/_meta.html" with title="liveaux" description="Keep a log of what you go to in the city and what you watch, read, play and listen to at home. With an agenda for Berlin." %}{% endblock %}
+{% block extra_head %}{% include "social/_meta.html" with title="liveaux" description="Keep a log of what you go to in the city and what you watch, read, play and listen to at home. With an agenda for Berlin." %}
+  <script>document.documentElement.classList.add("js")</script>
+  <script src="{% static 'events/evening.js' %}" defer></script>{% endblock %}
 
-{% block body_class %}choose-page{% endblock %}
-{% block header %}{% endblock %}
-{% block footer %}{% endblock %}
+{% block body_class %}evening-page{% endblock %}
 
 {% block content %}
-<div class="choose">
-  <nav class="choose-account" aria-label="Account">
+{# An evening from six to five. The slider picks the hour; without a script the hours stand in a list. #}
+<section class="evening" data-evening aria-labelledby="evening-title">
+  <canvas class="evening-light" aria-hidden="true"></canvas>
+  <div class="evening-inner">
+    <h1 class="visually-hidden" id="evening-title">liveaux: what you can log, hour by hour</h1>
+    <p class="evening-edge" aria-hidden="true">Berlin, on a night out or a night in</p>
+    <ol class="hours">
+      {% for hour in evening %}
+      <li{% if hour.now %} class="is-now"{% endif %}>
+        <span class="hour-number">{{ hour.time }}</span>
+        <a class="hour-side" href="{% url hour.side %}">{% if hour.side == "live" %}Live{% else %}Aux{% endif %}</a>
+        <span class="hour-what">{{ hour.what }}</span>
+      </li>
+      {% endfor %}
+    </ol>
+    <div class="evening-slider">
+      <input type="range" min="0" max="660" step="5" value="300" aria-label="Time of the evening">
+      <div class="evening-ends" aria-hidden="true"><span>18:00</span><span>05:00</span></div>
+    </div>
+  </div>
+</section>
+
+<div class="front">
+  <section class="month">
+    <h2 class="month-heading">This week in Berlin<a class="more" href="{% url 'live' %}">Live</a></h2>
+    <ul class="rows">
+      {% for event in events %}{% include "events/_event_row.html" %}
+      {% empty %}<li class="empty">Nothing in the agenda this week. <a href="{% url 'events:submit_event' %}">Submit an event</a></li>{% endfor %}
+    </ul>
+    {% if event_count %}<p class="more-line"><a class="more" href="{% url 'events:this_week' %}">All {{ event_count }} this week{% if saved_count %}, {{ saved_count }} of yours{% endif %}</a></p>{% endif %}
+  </section>
+
+  <section class="month month-aux">
+    <h2 class="month-heading">Your log<a class="more" href="{% if user.is_authenticated %}{% url 'logbook:mine' %}{% else %}{% url 'aux' %}{% endif %}">{% if user.is_authenticated %}All of it{% else %}Aux{% endif %}</a></h2>
     {% if user.is_authenticated %}
-      <a class="account-link" href="{% url 'accounts:dashboard' %}"><span class="avatar" aria-hidden="true">{{ user.initial }}</span><span class="account-name">{{ user }}</span></a>
+    <ul class="rows">
+      {% if next_up %}
+      <li class="row row-plain">
+        <div class="row-main">
+          <span class="tag">Up next at home</span>
+          <h3 class="row-title"><a href="{{ next_up.entry.item.get_absolute_url }}">{{ next_up.entry.item.title }} {{ next_up.episode.code }}</a></h3>
+        </div>
+      </li>
+      {% endif %}
+      {% for entry in recent_log %}{% include "logbook/_entry_row.html" %}
+      {% empty %}<li class="empty">Been to something? Open it and press <strong>I was there</strong>, or <a href="{% url 'logbook:add' %}">add it yourself</a>.</li>{% endfor %}
+      <li class="row row-plain">
+        <div class="row-main">
+          <h3 class="row-title"><a href="{% url 'aux' %}">Your library at home</a></h3>
+          <p class="row-sub">{% if in_progress_count %}{{ in_progress_count }} on the go{% else %}Films, series, books, games, albums{% endif %}</p>
+        </div>
+      </li>
+    </ul>
     {% else %}
-      <a href="{% url 'account_login' %}">Log in</a>
-      <a class="nav-cta" href="{% url 'account_signup' %}">Sign up</a>
+    <p>Keep a log of what you go to in the city and what you watch, read, play and listen to at home. Private unless you say otherwise.</p>
+    <div class="actions">
+      <a class="button" href="{% url 'account_signup' %}">Sign up</a>
+      <a class="button button-ghost" href="{% url 'account_login' %}">Log in</a>
+    </div>
     {% endif %}
-  </nav>
-
-  <h1 class="choose-logo" data-choose-logo>
-    {% include "_logo.html" %}
-    {# The two halves of the logo are also the two ways in. #}
-    <a class="choose-hit choose-hit-live" href="{% url 'live' %}" data-choose="live" tabindex="-1" aria-hidden="true"></a>
-    <a class="choose-hit choose-hit-aux" href="{% url 'aux' %}" data-choose="aux" tabindex="-1" aria-hidden="true"></a>
-  </h1>
-
-  <nav class="choose-options" aria-label="Live or aux">
-    <a class="choose-option" href="{% url 'live' %}" data-choose="live">
-      <span class="choose-name">Live</span>
-      <span class="choose-what">Out in the city</span>
-      <span class="choose-now">
-        {% if saved_count %}{{ saved_count }} of yours this week · {% endif %}{{ event_count }} on in Berlin this week
-      </span>
-      <span class="choose-arrow" aria-hidden="true">↗</span>
-    </a>
-    <a class="choose-option" href="{% url 'aux' %}" data-choose="aux">
-      <span class="choose-name">Aux</span>
-      <span class="choose-what">At home</span>
-      <span class="choose-now">
-        {% if next_up %}Up next: {{ next_up.entry.item.title }} {{ next_up.episode.code }}{% elif in_progress_count %}{{ in_progress_count }} on the go{% elif user.is_authenticated %}Your films, series, books, games and albums{% else %}Films, series, books, games, albums{% endif %}
-      </span>
-      <span class="choose-arrow" aria-hidden="true">↘</span>
-    </a>
-  </nav>
+  </section>
 </div>
 {% endblock %}
