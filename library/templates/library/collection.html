@@ -10,6 +10,7 @@
 
 {% if format_chips|length > 2 %}{% include "events/_chips.html" with chips=format_chips label="Format" %}{% endif %}
 
+<h2 class="visually-hidden">Copies</h2>
 <ul class="rows">
   {% for copy in copies %}
     <li class="row row-plain">

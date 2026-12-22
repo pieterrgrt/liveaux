@@ -370,7 +370,8 @@ a:hover > .logo .logo-e {
   top: var(--header-h);
   z-index: 19;
   height: var(--sidenav-h);
-  background: linear-gradient(var(--line), var(--line)) bottom / 100% 1px no-repeat var(--bg);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
 
 .side-nav-track {
@@ -474,6 +475,10 @@ main > .page-head {
   min-height: var(--tap);
   margin-top: 16px;
   color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--field-border);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
 }
 
 .back::before {
@@ -576,7 +581,8 @@ a.chip:hover {
   gap: 0 12px;
   margin: 0;
   padding: 12px 0;
-  background: var(--streak) bottom / 100% 1px no-repeat;
+  border-bottom: 1px solid var(--line);
+  border-image: var(--streak) 1;
   font-size: var(--lead);
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -586,7 +592,7 @@ a.chip:hover {
   position: sticky;
   top: calc(var(--header-h) + var(--sidenav-h));
   z-index: 2;
-  background-color: var(--bg);
+  background: var(--bg);
 }
 
 :is(.month-heading, .side-heading) .muted {
@@ -641,7 +647,7 @@ a.chip:hover {
 
 .month.quiet .month-heading {
   position: static;
-  background-image: linear-gradient(var(--line), var(--line));
+  border-image: none;
   color: var(--muted);
 }
 
@@ -1643,7 +1649,8 @@ summary::-webkit-details-marker {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   margin: 0 0 var(--gap-section);
-  background: var(--streak) top / 100% 1px no-repeat;
+  border-top: 1px solid var(--line);
+  border-image: var(--streak) 1;
 }
 
 .stats-wide {

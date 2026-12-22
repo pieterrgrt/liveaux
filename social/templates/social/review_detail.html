@@ -5,7 +5,7 @@
 {% block extra_head %}{% include "social/_meta.html" with title=meta_title description=meta_description image=review.item.cover_src type="article" %}{% endblock %}
 
 {% block content %}
-{% if can_see_target %}<a class="back" href="{{ target.get_absolute_url }}#reviews">← {{ target.title }}</a>{% endif %}
+{% if can_see_target %}<a class="back" href="{{ target.get_absolute_url }}#reviews">{{ target.title }}</a>{% endif %}
 
 <header class="page-head review-target{% if review.item.cover_src %} has-cover{% endif %}">
   {% if review.item.cover_src %}<img class="review-cover" src="{{ review.item.cover_src }}" alt="" onerror="this.remove()">{% endif %}

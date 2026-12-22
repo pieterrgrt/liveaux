@@ -14,6 +14,7 @@
   {% if media_list.is_public %}{% include "social/_share.html" with title=media_list.name %}{% endif %}
 </header>
 
+<h2 class="visually-hidden">Titles</h2>
 <ul class="shelf">
   {% for item in items %}
     {% include "library/_card.html" with nolink=is_own|yesno:",1" %}

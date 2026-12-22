@@ -18,6 +18,7 @@
 {% include "events/_chips.html" with chips=status_chips label="Status" %}
 {% include "events/_chips.html" with chips=sort_chips label="Sort" %}
 
+<h2 class="visually-hidden">Titles</h2>
 <ul class="shelf">
   {% for entry in entries %}{% include "library/_card.html" with item=entry.item caption=entry.get_status_display %}
   {% empty %}<li class="empty">Nothing here.{% if query %} <a href="{% url 'library:search' %}?q={{ query|urlencode }}">Search for “{{ query }}” to add it.</a>{% endif %}</li>{% endfor %}

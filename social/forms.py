@@ -48,6 +48,8 @@ class ReviewForm(NameMixin, forms.ModelForm):
         help_texts = {"contains_spoilers": "The review is blurred until someone chooses to read it."}
 
     def __init__(self, *args, user, score=None, **kwargs):
+        # An item page also has the library form and the comment form: ids of their own.
+        kwargs.setdefault("auto_id", "review_%s")
         super().__init__(*args, **kwargs)
         self.add_name_field(user)
         if not self.is_bound:
@@ -69,6 +71,7 @@ class CommentForm(NameMixin, forms.ModelForm):
         labels = {"body": "Comment"}
 
     def __init__(self, *args, user, **kwargs):
+        kwargs.setdefault("auto_id", "comment_%s")
         super().__init__(*args, **kwargs)
         self.add_name_field(user)
 
