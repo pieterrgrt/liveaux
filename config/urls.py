@@ -20,5 +20,10 @@ urlpatterns = [
         TemplateView.as_view(template_name="privacy.html", extra_context={"contact_email": settings.CONTACT_EMAIL}),
         name="privacy",
     ),
+    path(
+        "impressum/",
+        TemplateView.as_view(template_name="impressum.html", extra_context={"contact_email": settings.CONTACT_EMAIL}),
+        name="impressum",
+    ),
     path("", include("events.urls")),
 ]
