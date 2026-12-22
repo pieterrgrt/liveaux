@@ -52,12 +52,12 @@
 <section class="month month-aux">
   <h2 class="month-heading">Your library <span class="muted">aux</span></h2>
   <ul class="rows">
-    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:index' %}">Library</a></h3><p class="row-sub">{{ library_count }} title{{ library_count|pluralize }}</p></div><div class="row-end"><span class="arrow" aria-hidden="true">→</span></div></li>
-    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:diary' %}">Diary</a></h3><p class="row-sub">{{ play_count }} check-in{{ play_count|pluralize }}</p></div><div class="row-end"><span class="arrow" aria-hidden="true">→</span></div></li>
-    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:stats' %}">Stats</a></h3></div><div class="row-end"><span class="arrow" aria-hidden="true">→</span></div></li>
-    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:lists' %}">Lists</a></h3></div><div class="row-end"><span class="arrow" aria-hidden="true">→</span></div></li>
-    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:collection' %}">Collection</a></h3></div><div class="row-end"><span class="arrow" aria-hidden="true">→</span></div></li>
-    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:connect' %}">Connect apps</a></h3><p class="row-sub">Calendar feed, Plex, Jellyfin and the API</p></div><div class="row-end"><span class="arrow" aria-hidden="true">→</span></div></li>
+    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:index' %}">Library</a></h3><p class="row-sub">{{ library_count }} title{{ library_count|pluralize }}</p></div></li>
+    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:diary' %}">Diary</a></h3><p class="row-sub">{{ play_count }} check-in{{ play_count|pluralize }}</p></div></li>
+    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:stats' %}">Stats</a></h3></div></li>
+    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:lists' %}">Lists</a></h3></div></li>
+    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:collection' %}">Collection</a></h3></div></li>
+    <li class="row row-plain"><div class="row-main"><h3 class="row-title"><a href="{% url 'library:connect' %}">Connect apps</a></h3><p class="row-sub">Calendar feed, Plex, Jellyfin and the API</p></div></li>
   </ul>
 </section>
 
@@ -70,7 +70,6 @@
           <span class="tag">{{ page.kind_label|capfirst }}</span>
           <h3 class="row-title"><a href="{{ page.get_manage_url }}">{{ page.name }}</a></h3>
         </div>
-        <div class="row-end"><span class="arrow" aria-hidden="true">→</span></div>
       </li>
     {% empty %}
       <li class="empty">You don't manage any pages yet.</li>
