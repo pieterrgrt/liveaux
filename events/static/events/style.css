@@ -289,7 +289,7 @@ a:hover > .logo .logo-e {
 .side-switch a {
   display: flex;
   align-items: center;
-  min-height: calc(var(--tap) - 2px);
+  min-height: var(--tap);
   padding: 0 18px;
   font-weight: 500;
 }
@@ -609,6 +609,8 @@ a.chip:hover {
 .more {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+  min-width: var(--tap);
   min-height: var(--tap);
   margin: -10px 0 -10px auto;
   font-size: var(--body);
@@ -629,6 +631,7 @@ a.chip:hover {
 }
 
 .more-line .more {
+  justify-content: flex-start;
   margin: 0;
 }
 
@@ -2087,6 +2090,11 @@ summary::-webkit-details-marker {
   content: none;
 }
 
+/* The header lies over the stage: a message goes below it, and pushes the stage down. */
+.evening-page .messages {
+  margin: var(--header-h) var(--gutter) 16px;
+}
+
 .evening-page .month-heading {
   position: static;
 }
@@ -2124,10 +2132,12 @@ summary::-webkit-details-marker {
 .js .evening-edge {
   position: absolute;
   display: block;
-  top: 8px;
-  right: var(--gutter);
+  top: 0;
+  right: calc(var(--gutter) - 6px);
   margin: 0;
-  color: var(--muted);
+  padding: 8px 6px;
+  border-radius: var(--radius);
+  background: rgb(10 16 72 / 0.7);
   font-size: 0.6875rem;
   line-height: 1;
   writing-mode: vertical-rl;
@@ -2268,6 +2278,10 @@ summary::-webkit-details-marker {
   max-width: 1200px;
   margin: 0 auto;
   padding: 20px var(--gutter) 0;
+}
+
+.front .more-line {
+  margin: 8px 0 0;
 }
 
 .front .month {

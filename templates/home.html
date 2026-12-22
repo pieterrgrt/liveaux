@@ -37,7 +37,7 @@
       {% for event in events %}{% include "events/_event_row.html" %}
       {% empty %}<li class="empty">Nothing in the agenda this week. <a href="{% url 'events:submit_event' %}">Submit an event</a></li>{% endfor %}
     </ul>
-    {% if event_count > events|length %}<p class="help"><a href="{% url 'events:this_week' %}">All {{ event_count }} this week</a>{% if saved_count %}, {{ saved_count }} of yours{% endif %}</p>{% endif %}
+    {% if event_count %}<p class="more-line"><a class="more" href="{% url 'events:this_week' %}">All {{ event_count }} this week{% if saved_count %}, {{ saved_count }} of yours{% endif %}</a></p>{% endif %}
   </section>
 
   <section class="month month-aux">
