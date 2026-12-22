@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}The form was too old — liveaux{% endblock %}
+
+{% block content %}
+<p class="error-code" aria-hidden="true">403</p>
+<header class="page-head">
+  <h1>The form was too old</h1>
+  <p class="page-meta">Nothing was saved. Go back, reload the page and send it again.</p>
+  <div class="actions">
+    <a class="button" href="{% url 'live' %}">Live</a>
+    <a class="button button-ghost" href="{% url 'aux' %}">Aux</a>
+  </div>
+</header>
+{% endblock %}

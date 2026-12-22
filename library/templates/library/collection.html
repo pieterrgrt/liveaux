@@ -4,13 +4,13 @@
 
 {% block content %}
 <header class="page-head">
-  <p class="eyebrow">Collection</p>
   <h1>On the shelf</h1>
   <p class="page-meta">{{ copies|length }} cop{{ copies|length|pluralize:"y,ies" }}. Add one from the page of a film, book, game or album.</p>
 </header>
 
 {% if format_chips|length > 2 %}{% include "events/_chips.html" with chips=format_chips label="Format" %}{% endif %}
 
+<h2 class="visually-hidden">Copies</h2>
 <ul class="rows">
   {% for copy in copies %}
     <li class="row row-plain">

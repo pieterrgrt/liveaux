@@ -4,7 +4,6 @@
 
 {% block content %}
 <header class="page-head">
-  <p class="eyebrow">Stats</p>
   <h1>{% if stats.year %}{{ stats.year }}{% else %}All time{% endif %}</h1>
   <p class="page-meta">{{ stats.hours }} hours in, {{ stats.events }} night{{ stats.events|pluralize }} out</p>
 </header>

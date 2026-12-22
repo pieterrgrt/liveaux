@@ -6,8 +6,8 @@
 
 {% block content %}
 <header class="page-head">
-  <p class="eyebrow">{% if current_district %}{{ current_district }}, {% endif %}{% if current_city %}{{ current_city.name }}{% else %}Berlin{% endif %}</p>
   <h1>What's on</h1>
+  <p class="page-meta">{% if current_district %}{{ current_district }}, {% endif %}{% if current_city %}{{ current_city.name }}{% else %}Berlin{% endif %}</p>
   <p class="page-meta">{{ events|length }} coming up{% if on_now %} · {{ on_now|length }} on now{% endif %}</p>
 </header>
 

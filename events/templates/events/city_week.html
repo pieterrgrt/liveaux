@@ -6,8 +6,8 @@
 
 {% block content %}
 <header class="page-head">
-  <p class="eyebrow">{{ today|date:"j M" }} – {{ last_day|date:"j M" }}</p>
   <h1>This week in {{ city.name }}</h1>
+  <p class="page-meta">{{ today|date:"j M" }} – {{ last_day|date:"j M" }}</p>
   <p class="page-meta">{{ count }} event{{ count|pluralize }}{% if current_category %} · {{ current_category.name|lower }}{% endif %}</p>
 </header>
 

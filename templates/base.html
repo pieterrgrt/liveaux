@@ -28,7 +28,7 @@
 
     <nav class="account-nav" aria-label="Account">
       {% if user.is_authenticated %}
-        <a class="account-link" href="{% url 'accounts:dashboard' %}"{% if request.resolver_match.namespace == "accounts" %} aria-current="page"{% endif %}><span class="avatar" aria-hidden="true">{{ user.initial }}</span><span class="account-name">{{ user }}</span></a>
+        <a class="account-link" href="{% url 'accounts:dashboard' %}" aria-label="{{ user }}, your account"{% if request.resolver_match.namespace == "accounts" %} aria-current="page"{% endif %}><span class="avatar" aria-hidden="true">{{ user.initial }}</span><span class="account-name">{{ user }}</span></a>
       {% else %}
         <a href="{% url 'account_login' %}">Log in</a>
         <a class="nav-cta" href="{% url 'account_signup' %}">Sign up</a>

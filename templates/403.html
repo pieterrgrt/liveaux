@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}No access — liveaux{% endblock %}
+
+{% block content %}
+<p class="error-code" aria-hidden="true">403</p>
+<header class="page-head">
+  <h1>No access</h1>
+  <p class="page-meta">Your account has no access to this page.</p>
+  <div class="actions">
+    <a class="button" href="{% url 'live' %}">Live</a>
+    <a class="button button-ghost" href="{% url 'aux' %}">Aux</a>
+  </div>
+</header>
+{% endblock %}

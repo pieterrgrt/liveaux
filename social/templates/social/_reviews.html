@@ -10,7 +10,7 @@
   {% if user.is_authenticated %}
     {% if s.mine %}
       <div class="review-mine">
-        <p class="eyebrow">Your review</p>
+        <h3>Your review</h3>
         {% if s.mine.is_hidden %}
           <p class="help">A moderator hid your review: nobody else can see it.</p>
         {% else %}

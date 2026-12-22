@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}That request went wrong — liveaux{% endblock %}
+
+{% block content %}
+<p class="error-code" aria-hidden="true">400</p>
+<header class="page-head">
+  <h1>That request went wrong</h1>
+  <p class="page-meta">liveaux could not read it. Go back and try again.</p>
+  <div class="actions">
+    <a class="button" href="{% url 'live' %}">Live</a>
+    <a class="button button-ghost" href="{% url 'aux' %}">Aux</a>
+  </div>
+</header>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}Not here — liveaux{% endblock %}
+
+{% block content %}
+<p class="error-code" aria-hidden="true">404</p>
+<header class="page-head">
+  <h1>Not here</h1>
+  <p class="page-meta">There is no page at this address. It may have been removed, or the link is wrong.</p>
+  <div class="actions">
+    <a class="button" href="{% url 'live' %}">Live</a>
+    <a class="button button-ghost" href="{% url 'aux' %}">Aux</a>
+  </div>
+</header>
+{% endblock %}

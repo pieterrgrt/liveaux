@@ -22,8 +22,8 @@
 
   <div class="detail-body">
     <header class="page-head">
-      <p class="eyebrow"><a href="{% url 'events:event_list' %}?category={{ event.category.slug }}">{{ event.category.name }}</a></p>
       <h1>{{ event.title }}</h1>
+      <p class="page-meta"><a href="{% url 'events:event_list' %}?category={{ event.category.slug }}">{{ event.category.name }}</a></p>
       {% if event.is_hidden %}<p><span class="tag">Hidden</span></p>{% endif %}
     </header>
 

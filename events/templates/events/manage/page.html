@@ -6,8 +6,8 @@
 <a class="back" href="{% url 'accounts:dashboard' %}">My liveaux</a>
 
 <header class="page-head">
-  <p class="eyebrow">Manage {{ page.kind_label }}{% if membership %} · you are {{ membership.get_role_display|lower }}{% endif %}</p>
   <h1>{{ page.name }}</h1>
+  <p class="page-meta">Manage {{ page.kind_label }}{% if membership %} · you are {{ membership.get_role_display|lower }}{% endif %}</p>
   <div class="actions">
     {% if can_add_events %}<a class="button" href="{% url 'events:create_event' page.kind page.pk %}">Add event</a>{% endif %}
     <a class="button button-ghost" href="{% url 'events:edit_page' page.kind page.pk %}">Edit page</a>

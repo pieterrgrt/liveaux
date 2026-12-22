@@ -4,8 +4,8 @@
 
 {% block content %}
 <header class="page-head">
-  <p class="eyebrow">{% now "l j F" %}</p>
   <h1>Staying in</h1>
+  <p class="page-meta">{% now "l j F" %}</p>
   <p class="page-meta">{{ total }} title{{ total|pluralize }} in your library{% if up_next %} · {{ up_next|length }} series on the go{% endif %}</p>
 </header>
 

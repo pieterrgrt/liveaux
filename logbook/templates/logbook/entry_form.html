@@ -7,16 +7,15 @@
 <a class="back" href="{% url 'logbook:mine' %}">Your log</a>
 <header class="page-head">
   {% if not entry %}
-    <p class="eyebrow">Your log</p>
     <h1>Add something you went to</h1>
     <p class="page-meta">For an evening out that isn't in the agenda.</p>
   {% elif entry.event %}
-    <p class="eyebrow">You were there</p>
     <h1>{{ entry.event.title }}</h1>
+    <p class="page-meta">You were there</p>
     <p class="page-meta">{{ entry.event.venue.name }} · {{ entry.event.starts_at|date:"l j F Y" }}</p>
   {% else %}
-    <p class="eyebrow">You were there</p>
     <h1>{{ entry.title }}</h1>
+    <p class="page-meta">You were there</p>
     <p class="page-meta">{% if entry.venue_name %}{{ entry.venue_name }} · {% endif %}{{ entry.date|date:"l j F Y" }}</p>
   {% endif %}
 </header>
