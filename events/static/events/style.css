@@ -929,6 +929,14 @@ a.chip:hover {
   padding: 0 0 32px;
 }
 
+/* The kind of thing it is, as a link: a full tap target under the title. */
+.detail-body .page-meta > a:only-child {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+}
+
 .detail-body .page-head h1 {
   max-width: none;
 }

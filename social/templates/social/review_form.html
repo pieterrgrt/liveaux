@@ -4,7 +4,7 @@
 {% block main_class %}narrow{% endblock %}
 
 {% block content %}
-<a class="back" href="{{ target.get_absolute_url }}">← {{ target.title }}</a>
+<a class="back" href="{{ target.get_absolute_url }}">{{ target.title }}</a>
 <header class="page-head">
   <h1>{{ target.title }}</h1>
   <p class="page-meta">{% if review %}Edit your review{% else %}Write a review{% endif %}</p>
