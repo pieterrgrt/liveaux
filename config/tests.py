@@ -54,7 +54,11 @@ class RouteTests(TestCase):
         self.assertContains(response, 'type="range"', count=1)
 
     def test_privacy(self):
-        self.assertEqual(self.client.get("/privacy/").status_code, 200)
+        self.assertContains(self.client.get("/privacy/"), "Contabo GmbH")
+
+    def test_impressum(self):
+        self.assertContains(self.client.get("/impressum/"), "§ 5 DDG")
+        self.assertContains(self.client.get("/privacy/"), 'href="/impressum/"')
 
 
 class ErrorPageTests(TestCase):
