@@ -15,8 +15,8 @@
 
   <div class="detail-body">
     <header class="page-head">
-      <p class="eyebrow">{{ page.kind_label }}</p>
       <h1>{{ page.name }}</h1>
+      <p class="page-meta">{{ page.kind_label|capfirst }}</p>
       {% if page.kind == "venue" %}
         <p class="page-meta">{{ page.address }}{% if page.district %} · {{ page.district }}{% endif %}</p>
       {% elif page.kind == "artist" and page.hometown %}

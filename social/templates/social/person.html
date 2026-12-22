@@ -6,8 +6,8 @@
 
 {% block content %}
 <header class="page-head">
-  <p class="eyebrow">Reviews</p>
   <h1>{{ owner.public_name }}</h1>
+  <p class="page-meta">Reviews</p>
   <p class="page-meta">{{ review_count }} review{{ review_count|pluralize }}</p>
   <div class="actions">
     {% include "social/_share.html" with title="Reviews by "|add:owner.public_name %}

@@ -33,6 +33,14 @@ Daarna:
 
 Tests draaien: `uv run python manage.py test`
 
+## Huisstijl
+
+- Kleuren, maten en letters staan als variabelen bovenaan `events/static/events/style.css`. Live is blauw licht, Aux is
+  groen licht, oranje (`--action`) is alleen voor wat je kunt doen, roze (`--danger`) voor verwijderen.
+- De letter is Archivo (SIL OFL 1.1, `events/static/events/fonts/archivo-OFL.txt`), zelf gehost.
+- De schuif op de voorpagina staat in `events/static/events/evening.js`; de uren in `EVENING` in `config/views.py`.
+- Het deelbeeld maak je met `design/share.html`, de iconen uit `events/static/events/icons/icon.svg`.
+
 ## Accounts
 
 Iedereen logt in met e-mail en wachtwoord (django-allauth). Je blijft een jaar ingelogd (handig op de

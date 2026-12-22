@@ -6,8 +6,8 @@
 {% block content %}
 <a class="back" href="{{ page_of.get_absolute_url }}">Back</a>
 <header class="page-head">
-  <p class="eyebrow">Hide {% if kind == "event" %}an{% else %}a{% endif %} {{ kind }}</p>
   <h1>Why?</h1>
+  <p class="page-meta">Hide {% if kind == "event" %}an{% else %}a{% endif %} {{ kind }}</p>
   <p class="page-meta">Only staff will see it. The writer and anyone who reported it are emailed.</p>
 </header>
 

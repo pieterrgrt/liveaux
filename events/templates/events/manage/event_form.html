@@ -6,8 +6,8 @@
 {% block content %}
 <a class="back" href="{% if page %}{{ page.get_manage_url }}{% else %}{{ event.get_absolute_url }}{% endif %}">{% if page %}{{ page.name }}{% else %}{{ event.title }}{% endif %}</a>
 <header class="page-head">
-  <p class="eyebrow">{% if page %}For {{ page.name }}{% else %}Event{% endif %}</p>
   <h1>{% if event %}Edit event{% else %}New event{% endif %}</h1>
+  {% if page %}<p class="page-meta">For {{ page.name }}</p>{% endif %}
 </header>
 <form class="form" method="post">
   {% csrf_token %}

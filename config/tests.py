@@ -44,6 +44,26 @@ class RouteTests(TestCase):
         self.assertEqual(self.client.get("/privacy/").status_code, 200)
 
 
+class ErrorPageTests(TestCase):
+    def test_missing_page(self):
+        response = self.client.get("/nothing-here/")
+        self.assertContains(response, "There is no page at this address", status_code=404)
+        self.assertContains(response, 'class="site-header"', status_code=404)
+
+    def test_server_error_renders_without_a_request(self):
+        from django.test import RequestFactory
+        from django.views.defaults import server_error
+
+        response = server_error(RequestFactory().get("/"))
+        self.assertContains(response, "Something broke", status_code=500)
+
+    def test_expired_form(self):
+        from django.test import Client
+
+        response = Client(enforce_csrf_checks=True).post("/account/login/", {})
+        self.assertContains(response, "The form was too old", status_code=403)
+
+
 class LinkPreviewTests(TestCase):
     """Pages people share have a title, a description and the liveaux share image (issue #16)."""
 

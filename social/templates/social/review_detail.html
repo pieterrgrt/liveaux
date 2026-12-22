@@ -10,8 +10,8 @@
 <header class="page-head review-target{% if review.item.cover_src %} has-cover{% endif %}">
   {% if review.item.cover_src %}<img class="review-cover" src="{{ review.item.cover_src }}" alt="" onerror="this.remove()">{% endif %}
   <div>
-    <p class="eyebrow">Review · {% if review.item_id %}{{ review.item.get_media_type_display }}{% if review.item.year %}, {{ review.item.year }}{% endif %}{% else %}{{ review.event.venue.name }}, {{ review.event.starts_at|date:"j M Y" }}{% endif %}</p>
     <h1>{% if can_see_target %}<a href="{{ target.get_absolute_url }}">{{ target.title }}</a>{% else %}{{ target.title }}{% endif %}</h1>
+    <p class="page-meta">Review · {% if review.item_id %}{{ review.item.get_media_type_display }}{% if review.item.year %}, {{ review.item.year }}{% endif %}{% else %}{{ review.event.venue.name }}, {{ review.event.starts_at|date:"j M Y" }}{% endif %}</p>
     <div class="actions">
       {% include "social/_share.html" with title=target.title %}
       {% if review.user_id == user.pk %}<a class="link-button" href="{{ target.get_absolute_url }}#reviews">Edit</a>{% endif %}

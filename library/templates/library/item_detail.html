@@ -15,8 +15,8 @@
 
   <div class="detail-body">
     <header class="page-head">
-      <p class="eyebrow"><a href="{% url 'library:browse' %}?type={{ item.media_type }}">{{ item.get_media_type_display }}</a></p>
       <h1>{{ item.title }}</h1>
+      <p class="page-meta"><a href="{% url 'library:browse' %}?type={{ item.media_type }}">{{ item.get_media_type_display }}</a></p>
       {% if item.original_title %}<p class="page-meta">{{ item.original_title }}</p>{% endif %}
     </header>
 

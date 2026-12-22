@@ -6,8 +6,8 @@
 
 {% block content %}
 <header class="page-head">
-  <p class="eyebrow">{% now "l j F" %}</p>
   <h1>Out this week</h1>
+  <p class="page-meta">{% now "l j F" %}</p>
   <p class="page-meta">{{ event_count }} event{{ event_count|pluralize }} in Berlin</p>
 </header>
 

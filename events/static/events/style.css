@@ -430,7 +430,13 @@ main > .page-head::after {
   color: var(--light);
   font-size: 0.6875rem;
   line-height: 1;
+  white-space: nowrap;
   writing-mode: vertical-rl;
+}
+
+/* Room for that line under a short title. */
+main > .page-head {
+  min-height: 176px;
 }
 
 [data-side="aux"] main > .page-head::after {
@@ -445,17 +451,6 @@ main > .page-head::after {
   line-height: 1;
   letter-spacing: -0.04em;
   overflow-wrap: break-word;
-}
-
-.eyebrow {
-  margin: 0 0 12px;
-  color: var(--light);
-}
-
-.eyebrow a {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.25em;
 }
 
 .page-meta {
@@ -501,6 +496,15 @@ main > .page-head::after {
 
 .back + .page-head {
   padding-top: 16px;
+}
+
+/* When a page can't be shown: the code in the same large thin type as a date */
+.error-code {
+  margin: 48px 0 0 -0.05em;
+  font-size: min(48vw, 18rem);
+  font-weight: 100;
+  line-height: 0.8;
+  letter-spacing: -0.07em;
 }
 
 /* Filters */
@@ -1770,8 +1774,9 @@ summary::-webkit-details-marker {
   background: var(--surface);
 }
 
-.review-mine .eyebrow {
+.review-mine h3 {
   margin: 0;
+  font-size: var(--lead);
 }
 
 .review-mine :is(.review, .disclosure) {
@@ -2332,6 +2337,10 @@ summary::-webkit-details-marker {
 
   .page-head {
     padding: 36px 28px 32px 0;
+  }
+
+  main > .page-head {
+    min-height: 152px;
   }
 
   main > .page-head::after {
