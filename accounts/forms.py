@@ -41,7 +41,7 @@ class SignupForm(AllauthSignupForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["terms"].label = format_html(
-            'I\'m 16 or older and I agree to the <a href="{}" target="_blank">terms of use</a>.', reverse("terms")
+            '<span>I\'m 16 or older and I agree to the <a href="{}" target="_blank">terms of use</a>.</span>', reverse("terms")
         )
 
     def save(self, request):
