@@ -104,7 +104,7 @@ Zoeken en toevoegen via `/library/search/`. De gegevens komen van:
 | Anime, manga | Wikidata + Wikipedia (jaar, studio of maker, afleveringen, vrije afbeelding) | – |
 | Boeken | Open Library (Engelse titel en cover als die er is) | – |
 | Albums | MusicBrainz | – |
-| Podcasts | Apple Podcasts-directory | – |
+| Podcasts | Apple Podcasts-directory (zonder cover) | – |
 | Games | Wikidata + Wikipedia (jaar, ontwikkelaar, genres, vrije afbeelding) | IGDB (`IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET`, Twitch-app) |
 | Comics, bordspellen | met de hand | – |
 
@@ -115,13 +115,18 @@ Onder een samenvatting uit Wikipedia staat een eigen regel met een link naar het
 (CC BY-SA 4.0), ook in de RSS-feed van lijsten (`Item.wikipedia_credit`). De zoekfunctie van Apple (iTunes)
 geeft geen films meer terug, daarom komen films zonder sleutel van Wikidata.
 
-Alle verzoeken gaan via de server (met een User-Agent met contactadres, korte time-outs en een cache van een
+Alle verzoeken gaan via de server (met een User-Agent met `LIVEAUX_CONTACT_EMAIL`, korte time-outs en een cache van een
 uur voor zoekopdrachten), en covers worden door liveaux zelf opgeslagen en geserveerd: de browser
 van bezoekers praat nooit met die diensten.
 
 **Bronnen en licenties** staan op `/sources/`, met het contactadres voor rechthebbenden. De lijst komt uit
 `library/sources.py` en staat ook in de privacyverklaring; TMDB en IGDB alleen als hun sleutel is ingesteld.
 Komt er een bron bij of haalt liveaux iets anders op, werk hem dan daar bij.
+
+**MusicBrainz** staat één verzoek per seconde toe. Alle processen samen houden zich daaraan via een rij in de
+database (`RequestSlot`): elk verzoek krijgt daar zijn eigen moment.
+
+**Podcasts** hebben geen cover: Apple staat zijn afbeeldingen alleen toe om de winkel te promoten.
 
 **Afbeeldingen van Wikipedia** komen alleen van Wikimedia Commons, en alleen als maker en licentie bekend zijn;
 die staan op de titelpagina. Posters die Wikipedia onder *fair use* toont, slaat liveaux over.

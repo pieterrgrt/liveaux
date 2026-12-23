@@ -400,8 +400,11 @@ def collect(item):
             log.info("Elsewhere: %s for %s: %s", name, item, error)
             return name, None
 
+    # MusicBrainz takes its turn through the database, so it stays in this thread, which has a connection.
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results.update(pool.map(run, jobs))
+        others = pool.map(run, [name for name in jobs if name != "musicbrainz"])
+        results.update([run("musicbrainz")])
+        results.update(others)
     return results
 
 

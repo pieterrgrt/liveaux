@@ -75,7 +75,7 @@ def used_sources():
         {
             "name": "Apple Podcasts",
             "url": "https://podcasts.apple.com/",
-            "use": "Podcasts: name, maker, genres, number of episodes and cover.",
+            "use": "Podcasts: name, maker, genres and number of episodes, with a link. No cover.",
             "licences": [],
             "note": "No open licence: Apple's terms for its search API apply.",
             "terms": "https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/"
