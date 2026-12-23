@@ -202,7 +202,7 @@ WD_OUTER_WILDS = {
         "P577": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"time": "+2019-00-00T00:00:00Z", "precision": 9}}}}],
         "P178": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"id": "Q69427151"}}}}],
         "P136": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"id": "Q343568"}}}}],
-        "P18": [{"rank": "normal", "mainsnak": {"datavalue": {"value": "Outer Wilds logo.png"}}}],
+        "P18": [{"rank": "normal", "mainsnak": {"datavalue": {"value": "Outer Wilds poster.jpg"}}}],
     },
 }
 
@@ -233,7 +233,7 @@ WIKIPEDIA_PAGE = {
 }
 
 
-def commons_api(*free, **changes):
+def commons_api(*free, size=(500, 750), mime="image/jpeg", **changes):
     """Wikimedia Commons: knows the files in `free`; anything else is missing there."""
     meta = {"Artist": '<a href="//x">Ada  Lens</a>', "LicenseShortName": "CC BY 4.0", "LicenseUrl": "https://creativecommons.org/licenses/by/4.0"}
     meta = {k: {"value": v} for k, v in (meta | changes).items() if v is not None}
@@ -250,6 +250,9 @@ def commons_api(*free, **changes):
                 "thumburl": f"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/{path}/500px-{path}?utm_source=x",
                 "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{path}",
                 "extmetadata": meta,
+                "mime": mime,
+                "thumbwidth": size[0],
+                "thumbheight": size[1],
             }
             pages.append({"title": title, "imageinfo": [info]})
         return {"query": {"pages": pages}}
@@ -298,12 +301,14 @@ class WikidataTests(SourceTestCase):
             },
         )
 
-    def test_picture_that_is_not_free_is_not_used(self):
+    def test_picture_that_is_not_free_or_does_not_fit_is_not_used(self):
         for commons in (
             commons_api(),  # only on the English Wikipedia
             commons_api("Perfect Days set.jpg", Artist=None),
             commons_api("Perfect Days set.jpg", LicenseShortName=None),
             commons_api("Perfect Days set.jpg", NonFree="true"),
+            commons_api("Perfect Days set.jpg", size=(500, 281)),  # a title screen, cut off beyond recognition
+            commons_api("Perfect Days set.jpg", mime="image/svg+xml"),  # a logo
         ):
             self.web(
                 ("wikidata.org", wikidata_api({"Q117663112": WD_PERFECT_DAYS})),
@@ -316,11 +321,11 @@ class WikidataTests(SourceTestCase):
     def test_game_without_wikipedia_page_uses_commons(self):
         self.web(
             ("wikidata.org", wikidata_api({"Q19631660": WD_OUTER_WILDS})),
-            ("commons.wikimedia.org", commons_api("Outer Wilds logo.png")),
+            ("commons.wikimedia.org", commons_api("Outer Wilds poster.jpg")),
         )
         [result] = providers.wikidata_search(MediaType.GAME, "outer wilds")
         self.assertEqual((result["title"], result["year"], result["creator"]), ("Outer Wilds", 2019, "Mobius Digital"))
-        self.assertIn("Outer_Wilds_logo.png", result["cover_url"])
+        self.assertIn("Outer_Wilds_poster.jpg", result["cover_url"])
         data = providers.wikidata_fetch(MediaType.GAME, "Q19631660")
         self.assertIsNone(data["release_date"])  # only the year is known
         self.assertEqual(data["genres"], ["Action-adventure"])

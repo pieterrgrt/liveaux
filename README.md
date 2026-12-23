@@ -120,6 +120,7 @@ van bezoekers praat nooit met die diensten.
 
 **Afbeeldingen van Wikipedia** komen alleen van Wikimedia Commons, en alleen als maker en licentie bekend zijn;
 die staan op de titelpagina. Posters die Wikipedia onder *fair use* toont, slaat liveaux over.
+Logo's en brede beelden ook: die passen niet in het vak van een cover. Dan staat er een vlak met de titel.
 
 **AniList** staat uit: de voorwaarden sluiten trackers uit. Titels die er nog vandaan kwamen, zet
 `refresh_library` om naar Wikidata. Kent Wikidata een titel niet, dan blijft die staan als met de hand

@@ -659,9 +659,9 @@ def _lead(text, words=90):
 
 
 def _image_names(entity, page):
-    """Files that could be the cover, best first: Wikipedia's picture, a poster, a picture, a logo."""
+    """Files that could be the cover, best first: Wikipedia's picture, a poster, a picture."""
     names = [page.get("image", "")]
-    for prop in ("P3383", "P18", "P154"):
+    for prop in ("P3383", "P18"):
         names += [v for v in wikidata_values(entity, prop) if isinstance(v, str)]
     return [n for n in dict.fromkeys(_file_name(n) for n in names) if n][:4]
 
@@ -674,7 +674,8 @@ def _file_name(name):
 def commons_images(names, timeout=None):
     """{file name: {"url", "credit"}} for the files on Wikimedia Commons that say who made them and under which
     licence. Commons only takes free files. What only the English Wikipedia has, such as a poster that is in the
-    public domain in the US but not here, isn't on Commons and is left out."""
+    public domain in the US but not here, isn't on Commons and is left out. So are logos and title screens, which
+    would be cut off beyond recognition: a cover is a photo or poster (JPEG) no wider than 4:3."""
     names = list(dict.fromkeys(names))
     images = {}
     for start in range(0, len(names), 50):
@@ -684,7 +685,7 @@ def commons_images(names, timeout=None):
                 "action": "query",
                 "titles": "|".join(f"File:{n}" for n in names[start : start + 50]),
                 "prop": "imageinfo",
-                "iiprop": "url|extmetadata",
+                "iiprop": "url|mime|extmetadata",
                 "iiurlwidth": 500,
                 "iiextmetadatafilter": "Artist|LicenseShortName|LicenseUrl|NonFree",
                 "format": "json",
@@ -699,6 +700,8 @@ def commons_images(names, timeout=None):
             licence = meta.get("LicenseShortName", "").strip()
             file_page, url = info.get("descriptionurl", ""), info.get("thumburl", "").split("?")[0]
             if not (artist and licence and file_page and url) or meta.get("NonFree"):
+                continue
+            if info.get("mime") != "image/jpeg" or info.get("thumbwidth", 0) * 3 > info.get("thumbheight", 0) * 4:
                 continue
             licence_url = meta.get("LicenseUrl", "")
             images[page["title"].removeprefix("File:")] = {
