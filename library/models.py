@@ -4,6 +4,7 @@ from django.db import models
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 
 
 class MediaType(models.TextChoices):
@@ -121,6 +122,25 @@ class Item(models.Model):
     @property
     def is_manual(self):
         return self.source == Source.MANUAL
+
+    @property
+    def source_url(self):
+        """The title at its source. For Wikidata `url` is the Wikipedia article, if there is one."""
+        if self.source == Source.WIKIDATA:
+            return f"https://www.wikidata.org/wiki/{self.source_id}"
+        return self.url
+
+    @property
+    def wikipedia_credit(self):
+        """The credit its licence asks for, as HTML, when the description comes from Wikipedia. Show it wherever
+        the description is shown, outside anything that cuts the text off."""
+        if self.source != Source.WIKIDATA or not self.description:
+            return ""
+        return format_html(
+            'From <a href="{}" rel="noopener noreferrer">Wikipedia</a>, shortened, '
+            '<a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a>',
+            self.url,
+        )
 
     @property
     def has_episodes(self):

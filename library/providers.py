@@ -462,7 +462,7 @@ def tvmaze_fetch(media_type, source_id):
 
 
 # Wikidata and Wikipedia: anime and manga, and films and games when there's no TMDB or IGDB key. No key needed.
-# Wikidata is CC0. Descriptions come from the English Wikipedia (CC BY-SA) and say so. Pictures come from
+# Wikidata is CC0. Descriptions come from the English Wikipedia (CC BY-SA); Item.wikipedia_credit says so. Pictures come from
 # Wikimedia Commons, with their maker and licence.
 
 WIKIDATA = "https://www.wikidata.org/w/api.php"
@@ -648,7 +648,7 @@ def wikipedia_pages(titles, *, intro=False, timeout=None):
 
 
 def _lead(text, words=90):
-    """The first paragraphs of a Wikipedia lead, up to about `words` words, so the credit after it always shows."""
+    """The first paragraphs of a Wikipedia lead, up to about `words` words."""
     kept, count = [], 0
     for paragraph in [p.strip() for p in (text or "").split("\n") if p.strip()]:
         if kept and count + len(paragraph.split()) > words:
@@ -779,16 +779,13 @@ def wikidata_fetch(media_type, source_id):
     released, year = _wikidata_released(entity)
     title = wikidata_label(entity)
     original = next((v.get("text", "") for v in wikidata_values(entity, "P1476") if isinstance(v, dict)), "")
-    description = _lead(page.get("extract", ""))
-    if description:
-        description += "\n\nFrom Wikipedia (CC BY-SA 4.0)."
     fields = {
         "title": title,
         "original_title": original if original != title else "",
         "year": year,
         "release_date": released,
         "creator": ", ".join(names[c] for c in creators[:3] if names.get(c)),
-        "description": description,
+        "description": _lead(page.get("extract", "")),  # Item.wikipedia_credit says where it's from
         "genres": list(dict.fromkeys(_genre_name(names[g]) for g in genres[:6] if names.get(g))),
         "cover_url": image["url"],
         "cover_credit": image["credit"],

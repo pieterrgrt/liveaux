@@ -11,6 +11,8 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+from django.utils.html import format_html
+from django.utils.text import Truncator
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -198,7 +200,11 @@ class ListFeed(Feed):
         return str(item)
 
     def item_description(self, item):
-        return f"{item.get_media_type_display()}{' by ' + item.creator if item.creator else ''}. {item.description[:400]}"
+        what = f"{item.get_media_type_display()}{' by ' + item.creator if item.creator else ''}."
+        html = format_html("<p>{} {}</p>", what, Truncator(item.description).chars(400))
+        if item.wikipedia_credit:
+            html += format_html("<p>{}</p>", item.wikipedia_credit)
+        return html
 
     def item_link(self, item):
         if item.source != Source.MANUAL and item.url:

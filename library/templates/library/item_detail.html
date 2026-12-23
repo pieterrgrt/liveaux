@@ -28,7 +28,7 @@
       {% if item.status_text %}<div><dt>Status</dt><dd>{{ item.status_text }}{% if item.has_episodes and item.release_date and item.release_date >= today %} · next episode {{ item.release_date|date:"j M Y" }}{% endif %}</dd></div>{% endif %}
       {% if item.release_date and not item.has_episodes %}<div><dt>Release</dt><dd>{{ item.release_date|date:"j F Y" }}</dd></div>{% endif %}
       {% if item.cover_src and item.cover_credit.page %}<div><dt>Image</dt><dd>{{ item.cover_credit.artist }}, {% if item.cover_credit.licence_url %}<a href="{{ item.cover_credit.licence_url }}" rel="noopener noreferrer">{{ item.cover_credit.licence }}</a>{% else %}{{ item.cover_credit.licence }}{% endif %}, <a href="{{ item.cover_credit.page }}" rel="noopener noreferrer">Wikimedia Commons</a>, resized</dd></div>{% endif %}
-      <div><dt>Source</dt><dd>{% if item.is_manual %}Added by hand{% if can_edit %} · <a href="{% url 'library:edit_manual' item.pk %}">Edit</a>{% endif %} · <a href="{% url 'library:link' item.pk %}">Find details</a>{% else %}<a href="{{ item.url }}" rel="noopener noreferrer">{{ item.get_source_display }}</a>{% endif %}</dd></div>
+      <div><dt>Source</dt><dd>{% if item.is_manual %}Added by hand{% if can_edit %} · <a href="{% url 'library:edit_manual' item.pk %}">Edit</a>{% endif %} · <a href="{% url 'library:link' item.pk %}">Find details</a>{% else %}<a href="{{ item.source_url }}" rel="noopener noreferrer">{{ item.get_source_display }}</a>{% endif %}</dd></div>
       {% if others %}<div><dt>Also</dt><dd class="muted">{{ others }} other{{ others|pluralize }} on liveaux track{{ others|pluralize:"s," }} this</dd></div>{% endif %}
     </dl>
 
@@ -68,6 +68,7 @@
     </div>
 
     {% if item.description %}<div class="description">{{ item.description|linebreaks|truncatewords_html:120 }}</div>{% endif %}
+    {% if item.wikipedia_credit %}<p class="help">{{ item.wikipedia_credit }}</p>{% endif %}
   </div>
 </article>
 
