@@ -12,11 +12,11 @@
 <section lang="de">
 <h2>Angaben gemäß § 5 DDG</h2>
 <p>Pieter Regoort (liveaux)<br>Marchlewskistraße 63<br>10243 Berlin<br>Deutschland</p>
-<p>Kontakt: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a></p>
+<p>Kontakt: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> oder über das <a href="{% url 'contact' %}">Kontaktformular</a></p>
 <p>Zentrale Kontaktstelle nach Art. 11 und 12 DSA: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>. Sprachen: Deutsch, Englisch, Niederländisch.</p>
 </section>
 
 <h2>Legal notice (translation; the German version prevails)</h2>
-<p>Information under § 5 DDG: Pieter Regoort (liveaux), Marchlewskistraße 63, 10243 Berlin, Germany. Contact: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</p>
+<p>Information under § 5 DDG: Pieter Regoort (liveaux), Marchlewskistraße 63, 10243 Berlin, Germany. Contact: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> or the <a href="{% url 'contact' %}">contact form</a>.</p>
 <p>Single point of contact under Art. 11 and 12 DSA: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>. Languages: German, English, Dutch.</p>
 {% endblock %}
