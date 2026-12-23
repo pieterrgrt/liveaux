@@ -17,7 +17,9 @@ class DecisionActionForm(ActionForm):
     """Shown next to the action menu: why something is hidden, sent to its writer (DSA art. 17)."""
 
     ground = forms.ChoiceField(choices=Report.Ground.choices, required=False, label="Why")
+    provision = forms.CharField(required=False, label="Which law (if illegal)", widget=forms.TextInput(attrs={"size": 16}))
     note = forms.CharField(required=False, label="What you saw", widget=forms.TextInput(attrs={"size": 40}))
+    reported_by_email = forms.BooleanField(required=False, label="Reported by email")
 
 
 def _decision(request):
@@ -25,7 +27,7 @@ def _decision(request):
     form = DecisionForm(request.POST)
     if form.is_valid():
         return form.cleaned_data
-    messages.error(request, "Nothing is hidden yet. Fill in “What you saw” next to the action: the writer has to hear why.")
+    messages.error(request, "Nothing is hidden yet. Fill in “What you saw” next to the action, and which law if it is illegal: the writer has to hear why.")
     return None
 
 
@@ -110,7 +112,7 @@ class ReportAdmin(admin.ModelAdmin):
     list_filter = ["status"]
     search_fields = ["reason", "review__body", "comment__body", "event__title", "reporter_email"]
     raw_id_fields = ["reporter", "review", "comment", "event", "resolved_by"]
-    readonly_fields = ["status", "ground", "decision_note", "created_at", "resolved_at", "resolved_by", "link"]
+    readonly_fields = ["status", "ground", "provision", "decision_note", "created_at", "resolved_at", "resolved_by", "link"]
     actions = ["hide_content", "dismiss", "erase_reporters"]
     action_form = DecisionActionForm
 

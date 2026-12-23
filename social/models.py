@@ -4,6 +4,7 @@ from django.db.models import Count, Exists, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.urls import reverse
 
+from events.grounds import Ground
 from events.models import Event
 from library.models import Entry, Item, Source
 from logbook.models import LogEntry
@@ -173,9 +174,7 @@ class Report(models.Model):
         HIDDEN = "hidden", "Hidden"
         DISMISSED = "dismissed", "Dismissed"
 
-    class Ground(models.TextChoices):
-        # Only the law for now; rules from the terms of use come here once there are terms.
-        ILLEGAL = "illegal", "Illegal content (EU or national law)"
+    Ground = Ground
 
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="reports"
@@ -193,6 +192,9 @@ class Report(models.Model):
     )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
     ground = models.CharField(max_length=20, choices=Ground.choices, blank=True, default="", db_default="")
+    provision = models.CharField(
+        max_length=200, blank=True, default="", db_default="", help_text="The law it breaks, for illegal content."
+    )
     decision_note = models.TextField(blank=True, default="", db_default="", help_text="The facts behind the decision; sent to the writer.")
     created_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)

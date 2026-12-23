@@ -52,6 +52,13 @@
         {% for message in messages %}<li class="message message-{{ message.tags }}">{{ message }}</li>{% endfor %}
       </ul>
     {% endif %}
+    {% if user.is_authenticated and not user.terms_version %}
+      <form class="terms-notice" method="post" action="{% url 'accounts:agree_terms' %}">
+        {% csrf_token %}
+        <p>liveaux has <a href="{% url 'terms' %}">terms of use</a> now. Your account is from before them.</p>
+        <button type="submit" class="button">I'm 16 or older and I agree</button>
+      </form>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 
@@ -67,8 +74,10 @@
           <button type="submit" class="nav-button">Log out</button>
         </form>
       {% endif %}
+      <a href="{% url 'terms' %}">Terms</a>
       <a href="{% url 'privacy' %}">Privacy</a>
       <a href="{% url 'impressum' %}">Impressum</a>
+      <a href="{% url 'terms' %}#contact">Contact</a>
     </nav>
     <a class="footer-mark" href="{% url 'home' %}" tabindex="-1" aria-hidden="true">{% include "_logo.html" with decorative=True %}</a>
   </footer>

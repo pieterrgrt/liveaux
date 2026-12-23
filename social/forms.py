@@ -101,7 +101,7 @@ class ReportForm(forms.ModelForm):
             "reporter_email": "Your email address",
         }
         help_texts = {
-            "reason": "Say what it is and why you think it's illegal.",
+            "reason": "Say what it is and why you think it's illegal or breaks the terms of use.",
             "reporter_email": "Only to tell you what we decide. Never shown on liveaux.",
         }
 
@@ -143,9 +143,21 @@ class DecisionForm(forms.Form):
     """Why something is hidden. Both go to the person who wrote it (DSA art. 17)."""
 
     ground = forms.ChoiceField(choices=Report.Ground.choices, label="Why")
+    provision = forms.CharField(
+        label="Which law", required=False, max_length=200, help_text="Only for illegal content, for example § 185 StGB."
+    )
     note = forms.CharField(
         label="What you saw",
         max_length=1000,
         widget=forms.Textarea(attrs={"rows": 3, "maxlength": 1000}),
-        help_text="The facts, in a sentence or two. The writer gets this by email.",
+        help_text="The facts, in a sentence or two, and why they break the rule. The writer gets this by email.",
     )
+    reported_by_email = forms.BooleanField(
+        label="Someone reported this by email", required=False, help_text="So the writer hears how we found it."
+    )
+
+    def clean(self):
+        data = super().clean()
+        if data.get("ground") == Report.Ground.ILLEGAL and not data.get("provision"):
+            self.add_error("provision", "Name the law it breaks. The writer has to hear that.")
+        return data

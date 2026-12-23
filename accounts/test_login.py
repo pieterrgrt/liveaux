@@ -62,7 +62,7 @@ class MailSettingsTests(TestCase):
 class LoginFlowTests(TestCase):
     def test_sign_up_and_go_straight_in(self):
         response = self.client.post(
-            reverse("account_signup"), {"email": "new@example.com", "password1": PASSWORD, "password2": PASSWORD}
+            reverse("account_signup"), {"email": "new@example.com", "password1": PASSWORD, "password2": PASSWORD, "terms": "on"}
         )
         self.assertEqual(response.status_code, 302)
         self.assertContains(self.client.get(reverse("accounts:dashboard")), "My liveaux")

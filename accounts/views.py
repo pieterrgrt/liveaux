@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from events.models import Event
 
@@ -72,6 +73,15 @@ def settings_view(request):
     return render(request, "accounts/settings.html", {"form": form})
 
 
+@require_POST
+@login_required
+def agree_terms(request):
+    """For accounts from before the terms of use. New accounts agree when signing up."""
+    request.user.agree_to_terms()
+    messages.success(request, "Thank you. That's noted.")
+    return redirect("accounts:dashboard")
+
+
 @login_required
 def delete_account(request):
     form = DeleteAccountForm(request.POST or None, user=request.user)
@@ -101,6 +111,8 @@ def export_data(request):
             "library_is_public": user.library_is_public,
             "joined": _local(user.date_joined),
             "last_login": _local(user.last_login),
+            "terms_version": user.terms_version.isoformat() if user.terms_version else None,
+            "terms_accepted_at": _local(user.terms_accepted_at),
             "email_addresses": [
                 {"email": a.email, "verified": a.verified, "primary": a.primary}
                 for a in user.emailaddress_set.all()

@@ -2,6 +2,8 @@ from unittest import mock
 
 from django.test import TestCase, override_settings
 
+from events.grounds import Ground
+
 
 class HealthTests(TestCase):
     def test_health_ok(self):
@@ -59,6 +61,15 @@ class RouteTests(TestCase):
     def test_impressum(self):
         self.assertContains(self.client.get("/impressum/"), "§ 5 DDG")
         self.assertContains(self.client.get("/privacy/"), 'href="/impressum/"')
+
+
+    def test_terms(self):
+        response = self.client.get("/terms/")
+        self.assertContains(response, "privacy@liveaux.eu")
+        for ground in Ground:  # every ground in an email points to a rule that is really there
+            number = ground.label.split("(terms ")[1].rstrip(")")
+            self.assertContains(response, f"{number} " if "." in number else f"<h2>{number}. ")
+        self.assertContains(self.client.get("/"), 'href="/terms/"')
 
 
 class ErrorPageTests(TestCase):
