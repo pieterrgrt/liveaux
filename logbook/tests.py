@@ -1,7 +1,7 @@
 import csv
 import io
-from datetime import datetime, timedelta
-from urllib.parse import urlencode
+from datetime import date, datetime, timedelta
+from urllib.parse import quote, urlencode
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -58,7 +58,13 @@ class LogbookTests(TestCase):
         entry.refresh_from_db()
         self.assertEqual((entry.rating, entry.note), (9, "Loud and sweaty."))
         self.assertContains(self.client.get(reverse("logbook:mine")), "Loud and sweaty.")
-        self.client.post(reverse("logbook:delete", args=[entry.pk]))
+        url = reverse("logbook:delete", args=[entry.pk])
+        self.assertContains(self.client.get(entry.get_edit_url()), f'href="{url}"')
+        page = self.client.get(url)
+        self.assertContains(page, "Punk Night")
+        self.assertContains(page, "SO36")
+        self.assertTrue(LogEntry.objects.exists())  # looking removes nothing
+        self.assertRedirects(self.client.post(url), reverse("logbook:mine"))
         self.assertFalse(LogEntry.objects.exists())
 
     def test_log_without_event(self):
@@ -829,3 +835,149 @@ class LogFilterTests(TestCase):
         self.seed()
         response = self.client.get(self.url, {"jaar": "abc", "vanaf": "99", "soort": "nope", "stad": "Atlantis"})
         self.assertEqual(self.titles(response), ["C", "B", "A"])
+
+
+class DeleteAndExportTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("fan@example.com", "pw")
+        cls.other = User.objects.create_user("other@example.com", "pw")
+        for user in (cls.fan, cls.other):
+            for title, year in (("Old show", 2024), ("New show", 2025)):
+                LogEntry.objects.create(user=user, title=title, date=date(year, 5, 1))
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+
+    def test_someone_elses_entry_is_404(self):
+        url = reverse("logbook:delete", args=[self.other.log_entries.first().pk])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url).status_code, 404)
+        self.assertEqual(self.other.log_entries.count(), 2)
+
+    def test_delete_all(self):
+        item = Item.objects.create(media_type=MediaType.MOVIE, title="At home")
+        Play.objects.create(user=self.fan, item=item, played_at=timezone.now())
+        url = reverse("logbook:delete_all")
+        self.assertContains(self.client.get(reverse("logbook:mine")), url)
+        self.assertContains(self.client.get(url), "2 events")
+        for word in ("", "Delete", "delete it"):
+            self.assertContains(self.client.post(url, {"confirm": word}), 'class="error"')
+            self.assertEqual(self.fan.log_entries.count(), 2)
+        response = self.client.post(url, {"confirm": "delete"}, follow=True)
+        self.assertRedirects(response, reverse("logbook:mine"))
+        self.assertContains(response, "Your log is empty.")
+        self.assertNotContains(response, url)
+        self.assertFalse(self.fan.log_entries.exists())
+        self.assertEqual(self.other.log_entries.count(), 2)
+        self.assertEqual(Play.objects.filter(user=self.fan).count(), 1)
+
+    def test_export_one_year(self):
+        url = reverse("logbook:export_csv")
+        self.assertContains(self.client.get(reverse("logbook:my_year", args=[2025])), f"{url}?jaar=2025")
+        response = self.client.get(url, {"jaar": "2025"})
+        self.assertIn('"liveaux-log-2025.csv"', response["Content-Disposition"])
+        self.assertContains(response, "New show")
+        self.assertNotContains(response, "Old show")
+        response = self.client.get(url, {"jaar": "abc"})
+        self.assertIn('"liveaux-log.csv"', response["Content-Disposition"])
+        self.assertContains(response, "New show")
+        self.assertContains(response, "Old show")
+
+    def test_needs_login(self):
+        self.client.logout()
+        for url in (
+            reverse("logbook:delete", args=[self.fan.log_entries.first().pk]),
+            reverse("logbook:delete_all"),
+            reverse("logbook:export_csv") + "?jaar=2025",
+        ):
+            self.assertRedirects(self.client.get(url), f"{reverse('account_login')}?next={quote(url)}")
+            self.client.post(url, {"confirm": "delete"})
+        self.assertEqual(self.fan.log_entries.count(), 2)
+
+
+class YearComparedTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("fan@example.com", "pw", log_is_public=True)
+
+    def log(self, title, day, venue="", rating=None):
+        return LogEntry.objects.create(user=self.fan, title=title, date=day, venue_name=venue, rating=rating)
+
+    def year(self, year=2025):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[year]))
+        return response, response.context["stats"]
+
+    def test_compared_with_the_year_before(self):
+        self.log("A", date(2023, 1, 1))
+        self.log("B", date(2025, 1, 1))
+        response, stats = self.year()
+        self.assertIsNone(stats["previous"])  # nothing in 2024 itself
+        self.assertNotContains(response, "than 20")
+        for day, text in ((1, "Same as 2024"), (2, "1 fewer than 2024")):
+            self.log("C", date(2024, 1, day), "SO36")
+            response, stats = self.year()
+            self.assertContains(response, text)
+        self.assertEqual({k: stats["previous"][k] for k in ("year", "count", "venue_count", "city_count")}, {"year": 2024, "count": 2, "venue_count": 1, "city_count": 0})
+        for day in (2, 3, 4):
+            self.log("D", date(2025, 1, day))
+        self.assertContains(self.year()[0], "2 more than 2024")
+
+    def test_new_venues(self):
+        self.log("A", date(2025, 4, 1), "Lido")
+        self.assertEqual(self.year()[1]["new_venues"], [])  # no year before: everything would be new
+        self.log("B", date(2023, 4, 1), "so36")
+        self.log("C", date(2025, 3, 1), "SO36")
+        self.log("D", date(2025, 2, 1), "Lido")
+        self.log("E", date(2025, 2, 2))
+        self.log("F", date(2026, 2, 2), "Later")
+        response, stats = self.year()
+        self.assertEqual(stats["new_venues"], [("Lido", date(2025, 2, 1))])
+        self.assertContains(response, "New venues")
+
+    def test_ratings(self):
+        self.log("A", date(2025, 4, 1), rating=8)
+        self.log("B", date(2025, 4, 2), rating=10)
+        self.assertEqual(self.year()[1]["ratings"], [])
+        self.log("C", date(2025, 4, 3), rating=8)
+        response, stats = self.year()
+        self.assertEqual(stats["ratings"], [(10, 1), (8, 2)])
+        self.assertContains(response, '<h2 class="month-heading">Ratings</h2>')
+
+    def test_seen_more_than_once(self):
+        self.log("Hamlet", date(2024, 4, 1))
+        self.log("Hamlet", date(2025, 4, 1))
+        self.assertNotContains(self.year()[0], "Seen more than once")
+        self.log("HAMLET", date(2025, 4, 2))
+        response, stats = self.year()
+        self.assertEqual([(t.casefold(), n) for t, n in stats["repeated"]], [("hamlet", 2)])
+        self.assertContains(response, "Seen more than once")
+
+    def test_busiest_month_and_weekday(self):
+        # Two in March and two in May; two on a Monday and two on a Saturday.
+        for day in (date(2025, 5, 5), date(2025, 5, 12), date(2025, 3, 1), date(2025, 3, 8)):
+            self.log("A", day)
+        self.assertNotContains(self.year()[0], "Busiest month")
+        self.log("B", date(2025, 7, 2))
+        response, stats = self.year()
+        self.assertEqual((stats["busiest_month"], stats["busiest_weekday"]), (("March", 2), "Monday"))
+        self.assertContains(response, "Busiest month: March (2)")
+        self.assertContains(response, "Most often on a Monday")
+
+    def test_public_year_leaves_hidden_events_out(self):
+        city = City.objects.create(name="Berlin", slug="berlin")
+        venue = Venue.objects.create(name="Secret cellar", city=city)
+        for year in (2024, 2025):
+            hidden = Event.objects.create(category=music(), title="Hidden", venue=venue, starts_at=local(year, 6, 1, 20), is_hidden=True)
+            LogEntry.objects.create(user=self.fan, event=hidden, rating=9)
+        for n in range(1, 4):
+            self.log("Hamlet", date(2025, 4, n), "Lido", rating=8)
+        self.log("Before", date(2024, 4, 1), "SO36")
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
+        for text in ("2 more than 2024", "New venues", "Seen more than once", "Ratings"):
+            self.assertContains(response, text)
+        self.assertNotContains(response, "Secret cellar")
+        self.assertNotContains(response, "export.csv")
+        self.assertEqual(response.context["stats"]["ratings"], [(8, 3)])

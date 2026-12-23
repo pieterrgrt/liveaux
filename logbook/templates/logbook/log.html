@@ -83,4 +83,6 @@
     {% if next_url %}<a class="link-button" href="{{ next_url }}">Next</a>{% endif %}
   </p>
 {% endif %}
+
+{% if is_own and years %}<p class="page-meta"><a href="{% url 'logbook:delete_all' %}">Empty your log</a></p>{% endif %}
 {% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Empty your log — My log — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<a class="back" href="{% url 'logbook:mine' %}">Your log</a>
+<header class="page-head">
+  <h1>Empty your log</h1>
+  <p class="page-meta">{{ count }} event{{ count|pluralize }}, with your ratings and notes</p>
+</header>
+
+<form class="form" method="post">
+  {% csrf_token %}
+  <p class="help">This can't be undone. Your check-ins, lists, reviews and account stay. <a href="{% url 'logbook:export_csv' %}">Download your log as CSV</a> first if you want to keep it.</p>
+  {% include "_form_fields.html" %}
+  <div class="form-actions">
+    <button type="submit" class="button button-danger">Remove everything from my log</button>
+    <a class="link-button" href="{% url 'logbook:mine' %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

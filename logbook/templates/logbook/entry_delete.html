@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}Remove {{ entry.display_title }} — My log — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<a class="back" href="{{ entry.get_edit_url }}">{{ entry.display_title }}</a>
+<header class="page-head">
+  <h1>Remove from your log?</h1>
+  <p class="page-meta">{{ entry.display_title }}</p>
+  <p class="page-meta">{% if entry.display_venue %}{{ entry.display_venue }} · {% endif %}{{ entry.day|date:"l j F Y" }}</p>
+</header>
+
+<form class="form" method="post">
+  {% csrf_token %}
+  <p class="help">Your rating and note for it go too. This can't be undone.</p>
+  <div class="form-actions">
+    <button type="submit" class="button button-danger">Remove</button>
+    <a class="link-button" href="{{ entry.get_edit_url }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

@@ -9,7 +9,13 @@
   <h1>{{ year }}</h1>
   <p class="page-meta">{% if is_own %}Your{% else %}{{ owner.public_name }}'s{% endif %} year in review</p>
   <p class="page-meta">{{ stats.count }} event{{ stats.count|pluralize }}</p>
+  {% if stats.previous %}<p class="page-meta">{{ stats.previous.text }}</p>{% endif %}
   {% if is_own and home_count %}<p class="page-meta"><a href="{% url 'library:diary' %}">{{ home_count }} check-in{{ home_count|pluralize }} at home</a></p>{% endif %}
+  {% if stats.busiest_month %}
+    <p class="page-meta">Busiest month: {{ stats.busiest_month.0 }} ({{ stats.busiest_month.1 }})</p>
+    <p class="page-meta">Most often on a {{ stats.busiest_weekday }}</p>
+  {% endif %}
+  {% if is_own and stats.count %}<p class="page-meta"><a href="{% url 'logbook:export_csv' %}?jaar={{ year }}">Download {{ year }} as CSV</a></p>{% endif %}
 </header>
 
 {% if years|length > 1 %}
@@ -68,6 +74,17 @@
   </section>
 </div>
 
+{% if stats.new_venues %}
+<section class="month">
+  <h2 class="month-heading">New venues</h2>
+  <ol class="ranking">
+    {% for name, day in stats.new_venues %}
+      <li>{{ name }}<span class="muted">{{ day|date:"j M" }}</span></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
 {% if stats.city_count > 1 %}
 <section class="month">
   <h2 class="month-heading">Cities</h2>
@@ -76,6 +93,26 @@
       <li>{{ name }}<span class="muted">{{ count }}×</span></li>
     {% endfor %}
   </ol>
+</section>
+{% endif %}
+
+{% if stats.repeated %}
+<section class="month">
+  <h2 class="month-heading">Seen more than once</h2>
+  <ol class="ranking">
+    {% for title, count in stats.repeated %}
+      <li>{{ title }}<span class="muted">{{ count }}×</span></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if stats.ratings %}
+<section class="month">
+  <h2 class="month-heading">Ratings</h2>
+  <div class="filters">
+    {% for rating, count in stats.ratings %}<span class="chip">{{ rating }} <strong>{{ count }}×</strong></span>{% endfor %}
+  </div>
 </section>
 {% endif %}
 
