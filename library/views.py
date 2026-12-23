@@ -357,7 +357,7 @@ def play_delete(request, pk):
 def refresh(request, pk):
     item = _visible_item(request, pk)
     try:
-        services.refresh_item(item)
+        item = services.refresh_item(item)
         ratings.refresh(item, force=True)
         messages.success(request, "Details are up to date.")
     except providers.ProviderError:
