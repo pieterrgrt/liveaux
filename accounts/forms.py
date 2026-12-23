@@ -1,6 +1,10 @@
 from allauth.account.forms import ResetPasswordForm as AllauthResetPasswordForm
+from allauth.account.forms import SignupForm as AllauthSignupForm
 from django import forms
 from django.conf import settings
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html
 
 from .models import User
 
@@ -26,6 +30,27 @@ class DeleteAccountForm(forms.Form):
         if not self.user.check_password(password):
             raise forms.ValidationError("That's not your password.")
         return password
+
+
+class SignupForm(AllauthSignupForm):
+    """Terms only count when people were pointed to them and agreed when signing up (§ 305 BGB)."""
+
+    terms = forms.BooleanField(error_messages={"required": "You need to agree to the terms of use to have an account."})
+    field_order = ["email", "password1", "password2", "terms"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["terms"].label = format_html(
+            'I\'m 16 or older and I agree to the <a href="{}" target="_blank">terms of use</a>.', reverse("terms")
+        )
+
+    def save(self, request):
+        user = super().save(request)
+        if user:  # None when the address already has an account; allauth then emails its owner
+            user.terms_version = settings.TERMS_VERSION
+            user.terms_accepted_at = timezone.now()
+            user.save(update_fields=["terms_version", "terms_accepted_at"])
+        return user
 
 
 class ResetPasswordForm(AllauthResetPasswordForm):

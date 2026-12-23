@@ -1,6 +1,7 @@
 import re
 from datetime import timedelta
 
+from django.conf import settings
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -21,10 +22,12 @@ class SignupTests(TestCase):
     def test_signup_confirm_email_and_reach_dashboard(self):
         response = self.client.post(
             reverse("account_signup"),
-            {"email": "fan@example.com", "password1": "a-long-Passw0rd!", "password2": "a-long-Passw0rd!"},
+            {"email": "fan@example.com", "password1": "a-long-Passw0rd!", "password2": "a-long-Passw0rd!", "terms": "on"},
         )
         self.assertEqual(response.status_code, 302)
         user = User.objects.get(email="fan@example.com")
+        self.assertEqual(user.terms_version, settings.TERMS_VERSION)
+        self.assertIsNotNone(user.terms_accepted_at)
         self.assertFalse(user.emailaddress_set.get().verified)
 
         # Not logged in until the email address is confirmed.
@@ -35,6 +38,15 @@ class SignupTests(TestCase):
         response = self.client.post(confirm_url)
         self.assertRedirects(response, reverse("accounts:dashboard"))
         self.assertContains(self.client.get(reverse("accounts:dashboard")), "My liveaux")
+
+    def test_no_account_without_agreeing_to_the_terms(self):
+        self.assertContains(self.client.get(reverse("account_signup")), 'href="/terms/"')
+        response = self.client.post(
+            reverse("account_signup"),
+            {"email": "fan@example.com", "password1": "a-long-Passw0rd!", "password2": "a-long-Passw0rd!"},
+        )
+        self.assertContains(response, "You need to agree to the terms of use")
+        self.assertFalse(User.objects.exists())
 
     def test_login_with_email(self):
         user = User.objects.create_user("fan@example.com", "a-long-Passw0rd!")

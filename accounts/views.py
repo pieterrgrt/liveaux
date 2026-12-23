@@ -101,6 +101,8 @@ def export_data(request):
             "library_is_public": user.library_is_public,
             "joined": _local(user.date_joined),
             "last_login": _local(user.last_login),
+            "terms_version": user.terms_version.isoformat() if user.terms_version else None,
+            "terms_accepted_at": _local(user.terms_accepted_at),
             "email_addresses": [
                 {"email": a.email, "verified": a.verified, "primary": a.primary}
                 for a in user.emailaddress_set.all()

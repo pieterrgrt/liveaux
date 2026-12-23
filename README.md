@@ -88,6 +88,9 @@ Privacy:
 - Gebruikers downloaden al hun gegevens (JSON) en verwijderen hun account zelf, onder *Account settings*.
 - Privacyverklaring: `/privacy/`. Het contactadres daarin komt uit `LIVEAUX_CONTACT_EMAIL`
   (standaard `privacy@liveaux.eu`; zorg dat dat adres bestaat of stel een ander in).
+- Gebruiksvoorwaarden: `/terms/` (`templates/terms.html`). Wie zich aanmeldt, gaat akkoord; versie en tijdstip
+  staan bij het account. Wijzig je de tekst, zet dan ook `TERMS_VERSION` in `config/settings.py` op de nieuwe datum
+  en mail gebruikers minstens 15 dagen vooraf. De nummers van de regels staan ook in `events/grounds.py`.
 - Lettertypes worden vanaf liveaux zelf geserveerd, niet via Google Fonts.
 
 ## Bibliotheek (In)

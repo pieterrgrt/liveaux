@@ -356,13 +356,13 @@ class ModerationTests(SocialTestCase):
         self.assertContains(self.client.post(url), "What you saw")  # first: why?
         self.bad_comment.refresh_from_db()
         self.assertFalse(self.bad_comment.is_hidden)
-        self.client.post(url, {"ground": "illegal", "note": "A threat."})
+        self.client.post(url, {"ground": "illegal", "provision": "§ 241 StGB", "note": "A threat."})
         self.bad_comment.refresh_from_db()
         self.assertTrue(self.bad_comment.is_hidden)
         self.assertEqual(Report.objects.get().status, Report.Status.HIDDEN)
 
     def _admin_action(self, action, queryset):
-        request = RequestFactory().post("/admin/", {"ground": "illegal", "note": "A threat."})
+        request = RequestFactory().post("/admin/", {"ground": "illegal", "provision": "§ 241 StGB", "note": "A threat."})
         request.user = self.staff
         request._messages = type("M", (), {"add": lambda *a, **k: None})()
         admin = ReportAdmin(Report, AdminSite())
@@ -512,20 +512,24 @@ class ReportMailTests(SocialTestCase):
     def test_hiding_tells_the_writer_and_the_reporters(self):
         self.report_twice()
         mail.outbox.clear()
-        moderation.hide(self.bad, self.staff, "It calls the singer a slur.")
+        moderation.hide(self.bad, self.staff, "It calls the singer a slur.", provision="§ 185 StGB")
         self.assertEqual(set(self.sent()), {"other@example.com", "ada@example.com", "fan@example.com"})
         to_writer = self.sent()["other@example.com"].body
         for text in (
-            "Something nasty", "Illegal content", "It calls the singer a slur.", "A person made this decision",
-            "privacy@liveaux.eu", "court",
+            "Something nasty", "Illegal content (terms 4.1), § 185 StGB", "Someone reported it", "It calls the singer a slur.", "A person made this decision",
+            "privacy@liveaux.eu", "court", "six months",
         ):
             self.assertIn(text, to_writer)
+        self.assertEqual(self.sent()["other@example.com"].reply_to, ["privacy@liveaux.eu"])
         for private in ("Ada", "ada@example.com", "fan@example.com", "Pieter"):
             self.assertNotIn(private, to_writer)
         self.assertIn("We hid this review", self.sent()["ada@example.com"].body)
         self.assertIn("privacy@liveaux.eu", self.sent()["ada@example.com"].body)
         report = Report.objects.get(reporter=None)
-        self.assertEqual((report.ground, report.decision_note), ("illegal", "It calls the singer a slur."))
+        self.assertEqual(
+            (report.ground, report.provision, report.decision_note),
+            ("illegal", "§ 185 StGB", "It calls the singer a slur."),
+        )
         # Told, so the name and address are gone.
         self.assertEqual((report.reporter_name, report.reporter_email), ("", ""))
 
@@ -536,6 +540,23 @@ class ReportMailTests(SocialTestCase):
         self.assertEqual(set(self.sent()), {"ada@example.com", "fan@example.com"})
         self.assertIn("left it up", self.sent()["ada@example.com"].body)
         self.assertEqual(Report.objects.get(reporter=None).reporter_email, "")
+
+    def test_the_writer_hears_which_rule_and_how_we_found_it(self):
+        moderation.hide(self.bad, self.staff, "An advert.", ground=Report.Ground.SPAM)
+        body = mail.outbox[-1].body
+        self.assertIn("Rule: Spam (terms 4.7).", body)
+        self.assertIn("We came across it ourselves.", body)
+
+    def test_illegal_content_needs_the_law(self):
+        self.client.force_login(self.staff)
+        url = reverse("social:hide", args=["review", self.bad.pk])
+        self.assertContains(self.client.post(url, {"ground": "illegal", "note": "Slur"}), "Name the law it breaks")
+        self.bad.refresh_from_db()
+        self.assertFalse(self.bad.is_hidden)
+        self.client.post(url, {"ground": "harassment", "note": "Slur", "reported_by_email": "on"})
+        self.bad.refresh_from_db()
+        self.assertTrue(self.bad.is_hidden)
+        self.assertIn("Someone reported it.", mail.outbox[-1].body)
 
     def test_hiding_twice_tells_the_writer_once(self):
         self.assertTrue(moderation.hide(self.bad, self.staff, "Slur"))
@@ -553,7 +574,7 @@ class ReportMailTests(SocialTestCase):
         self.assertNotContains(response, "email you what we decide")
         self.client.force_login(self.staff)
         response = self.client.post(
-            reverse("social:hide", args=["review", self.bad.pk]), {"ground": "illegal", "note": "Slur"}, follow=True
+            reverse("social:hide", args=["review", self.bad.pk]), {"ground": "illegal", "provision": "§ 185 StGB", "note": "Slur"}, follow=True
         )
         self.assertContains(response, "could not be emailed")
         self.assertEqual(mail.outbox, [])
@@ -571,7 +592,7 @@ class ReportMailTests(SocialTestCase):
     def test_admin_asks_for_the_facts_before_hiding(self):
         self.client.force_login(User.objects.create_superuser("admin@example.com", "pw"))
         url = reverse("admin:social_review_changelist")
-        action = {"action": "hide_selected", "_selected_action": [self.bad.pk], "ground": "illegal"}
+        action = {"action": "hide_selected", "_selected_action": [self.bad.pk], "ground": "harassment"}
         self.assertContains(self.client.post(url, action | {"note": " "}, follow=True), "Nothing is hidden yet")
         self.bad.refresh_from_db()
         self.assertFalse(self.bad.is_hidden)

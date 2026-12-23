@@ -67,8 +67,10 @@
           <button type="submit" class="nav-button">Log out</button>
         </form>
       {% endif %}
+      <a href="{% url 'terms' %}">Terms</a>
       <a href="{% url 'privacy' %}">Privacy</a>
       <a href="{% url 'impressum' %}">Impressum</a>
+      <a href="{% url 'terms' %}#contact">Contact</a>
     </nav>
     <a class="footer-mark" href="{% url 'home' %}" tabindex="-1" aria-hidden="true">{% include "_logo.html" with decorative=True %}</a>
   </footer>

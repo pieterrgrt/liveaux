@@ -49,6 +49,10 @@ class User(AbstractUser):
     # A secret for the calendar feed, media server webhooks and the API. Made on first use.
     api_token = models.CharField(max_length=64, blank=True, db_index=True, editable=False)
 
+    # Which terms of use this person agreed to when signing up, and when. Empty for accounts from before the terms.
+    terms_version = models.DateField(null=True, blank=True, editable=False)
+    terms_accepted_at = models.DateTimeField(null=True, blank=True, editable=False)
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
 
