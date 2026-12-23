@@ -260,6 +260,11 @@ class Event(models.Model):
         if self.ends_at and self.starts_at and self.ends_at < self.starts_at:
             raise ValidationError({"ends_at": "The end can't be before the start."})
 
+    def holds_others_words(self, user):
+        """Whether deleting this would take away what someone else than `user` wrote: the event itself, or talk on it."""
+        by_someone = self.created_by is not None and self.created_by != user and not self.created_by.is_staff
+        return by_someone or self.reviews.exclude(user=user).exists() or self.comments.exclude(user=user).exists()
+
     def can_edit(self, user):
         """Members of the event's venue or promoter may edit it."""
         if not user.is_authenticated:

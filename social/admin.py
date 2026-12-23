@@ -51,16 +51,30 @@ def show_selected(modeladmin, request, queryset):
     messages.success(request, f"{count} visible again.")
 
 
+class HideDontDelete:
+    """Staff hide what someone else wrote, so the writer hears why (DSA art. 17); they don't delete it.
+
+    Only on this model's own admin pages: removing an account or a title still takes its reviews along.
+    """
+
+    def has_delete_permission(self, request, obj=None):
+        match = request.resolver_match
+        if match and (match.url_name or "").startswith(f"{self.opts.app_label}_{self.opts.model_name}_"):
+            return False
+        return super().has_delete_permission(request, obj)
+
+
 class CommentInline(admin.TabularInline):
     model = Comment
     fk_name = "review"
+    can_delete = False
     extra = 0
     fields = ["user", "body", "is_hidden", "created_at"]
     readonly_fields = ["user", "is_hidden", "created_at"]
 
 
 @admin.register(Review)
-class ReviewAdmin(admin.ModelAdmin):
+class ReviewAdmin(HideDontDelete, admin.ModelAdmin):
     list_display = ["__str__", "excerpt", "contains_spoilers", "is_hidden", "created_at"]
     list_filter = ["is_hidden", "contains_spoilers", ("item", admin.EmptyFieldListFilter)]
     search_fields = ["body", "user__email", "user__display_name", "item__title", "event__title"]
@@ -79,7 +93,7 @@ class ReviewAdmin(admin.ModelAdmin):
 
 
 @admin.register(Comment)
-class CommentAdmin(admin.ModelAdmin):
+class CommentAdmin(HideDontDelete, admin.ModelAdmin):
     list_display = ["user", "excerpt", "on", "is_hidden", "created_at"]
     list_filter = ["is_hidden"]
     search_fields = ["body", "user__email", "user__display_name"]
@@ -110,14 +124,20 @@ class LikeAdmin(admin.ModelAdmin):
 class ReportAdmin(admin.ModelAdmin):
     list_display = ["created_at", "what", "content", "reason", "who", "good_faith", "status"]
     list_filter = ["status"]
-    search_fields = ["reason", "review__body", "comment__body", "event__title", "reporter_email"]
-    raw_id_fields = ["reporter", "review", "comment", "event", "resolved_by"]
+    search_fields = [
+        "reason", "review__body", "comment__body", "event__title", "person__display_name", "person__email",
+        "media_list__name", "venue__name", "promoter__name", "artist__name", "reporter_email",
+    ]
+    raw_id_fields = ["reporter", *Report.TARGETS, "resolved_by"]
     readonly_fields = ["status", "ground", "provision", "decision_note", "created_at", "resolved_at", "resolved_by", "link"]
     actions = ["hide_content", "dismiss", "erase_reporters"]
     action_form = DecisionActionForm
 
     def get_queryset(self, request):
-        return super().get_queryset(request).select_related("reporter", "review__user", "comment__user", "event__created_by")
+        return super().get_queryset(request).select_related(
+            "reporter", "review__user", "comment__user", "event__created_by", "person", "media_list__user",
+            "venue", "promoter", "artist",
+        )
 
     @admin.display(description="What")
     def what(self, obj):
@@ -134,8 +154,8 @@ class ReportAdmin(admin.ModelAdmin):
     @admin.display(description="Content")
     def content(self, obj):
         target = obj.target
-        hidden = " (hidden)" if target.is_hidden else ""
-        if obj.event_id:
+        hidden = " (hidden)" if getattr(target, "is_hidden", False) else ""
+        if not (obj.review_id or obj.comment_id):
             return f"{target}{hidden}"
         return f"{target.user.public_name}: {_short(target.body, 20)}{hidden}"
 
@@ -143,7 +163,7 @@ class ReportAdmin(admin.ModelAdmin):
     def link(self, obj):
         return format_html('<a href="{}">{}</a>', obj.target.get_absolute_url(), "Open")
 
-    @admin.action(description="Hide: take it down (writer and reporters are emailed)")
+    @admin.action(description="Hide, or record what you changed (writer and reporters are emailed)")
     def hide_content(self, request, queryset):
         decision = _decision(request)
         if decision is None:
@@ -151,7 +171,14 @@ class ReportAdmin(admin.ModelAdmin):
         # One decision per thing: every open report on it is settled with it.
         contents = {(type(r.target), r.target.pk): r.target for r in queryset}
         told = sum(moderation.hide(content, request.user, **decision) for content in contents.values())
-        _report_hidden(request, len(contents), told)
+        by_hand = [c for c in contents.values() if not hasattr(c, "is_hidden")]
+        if by_hand:
+            messages.warning(
+                request,
+                f"A profile, list or page isn't hidden by this: change it yourself now ({', '.join(map(str, by_hand))}), "
+                "as you wrote under “What you saw”.",
+            )
+        messages.success(request, f"{len(contents)} decided. Writers or page members emailed: {told} of {len(contents)}.")
 
     @admin.action(description="Dismiss: nothing wrong with it (reporters are emailed)")
     def dismiss(self, request, queryset):

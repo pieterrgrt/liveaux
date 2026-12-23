@@ -12,6 +12,7 @@
   <p class="page-meta">{{ items|length }} item{{ items|length|pluralize }}{% if media_list.is_public %} · <a href="{% url 'library:list_feed' media_list.pk %}">RSS</a>{% endif %}{% if is_own %} · {% if media_list.is_public %}public, anyone with the link can see it{% else %}only you can see this list{% endif %} · <a href="{% url 'library:list_edit' media_list.pk %}">edit</a>{% endif %}</p>
   {% if media_list.description %}<div class="description">{{ media_list.description|linebreaks }}</div>{% endif %}
   {% if media_list.is_public %}{% include "social/_share.html" with title=media_list.name %}{% endif %}
+  {% include "social/_report_link.html" with kind="list" pk=media_list.pk mine=is_own %}
 </header>
 
 <h2 class="visually-hidden">Titles</h2>

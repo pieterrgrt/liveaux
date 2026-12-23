@@ -154,6 +154,10 @@ def edit_event(request, pk):
 @login_required
 def delete_event(request, pk):
     event, page = _editable_event(request, pk)
+    # Without a page of their own, this is staff moderating: hide, so that the writer hears why.
+    if page is None and event.holds_others_words(request.user):
+        messages.error(request, "Someone else put this here. Hide it instead, so they hear why.")
+        return redirect(event)
     if request.method == "POST":
         event.delete()
         messages.success(request, f"{event.title} is deleted.")

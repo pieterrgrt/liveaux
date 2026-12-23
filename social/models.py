@@ -163,18 +163,24 @@ class Like(models.Model):
 
 
 class Report(models.Model):
-    """Someone flags a review, comment or event, with or without an account (DSA art. 16).
+    """Someone flags something others can see, with or without an account (DSA art. 16): a review,
+    comment or event, a person's name, log or library, a public list, or a venue, organiser or artist page.
 
-    Staff hide it or dismiss the report, in the admin or on the page; `social.moderation` tells the
-    reporter and the writer what was decided (DSA art. 16(5) and 17).
+    Staff hide it (or record what they changed) or dismiss the report, in the admin or on the page;
+    `social.moderation` tells the reporter and the writer what was decided (DSA art. 16(5) and 17).
     """
 
     class Status(models.TextChoices):
         OPEN = "open", "Open"
         HIDDEN = "hidden", "Hidden"
         DISMISSED = "dismissed", "Dismissed"
+        # For what has no hidden state: a profile, a list or a page is changed by hand.
+        ACTIONED = "actioned", "Changed or removed"
 
     Ground = Ground
+
+    # The fields of which exactly one says what the report is about.
+    TARGETS = ("review", "comment", "event", "person", "media_list", "venue", "promoter", "artist")
 
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="reports"
@@ -186,7 +192,18 @@ class Report(models.Model):
     review = models.ForeignKey(Review, on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
     comment = models.ForeignKey(Comment, on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
     event = models.ForeignKey(Event, on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
-    reason = models.CharField(max_length=500, blank=True)
+    person = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name="reports_about"
+    )
+    media_list = models.ForeignKey(
+        "library.MediaList", on_delete=models.CASCADE, null=True, blank=True, related_name="reports", verbose_name="list"
+    )
+    venue = models.ForeignKey("events.Venue", on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
+    promoter = models.ForeignKey(
+        "events.Promoter", on_delete=models.CASCADE, null=True, blank=True, related_name="reports", verbose_name="organiser"
+    )
+    artist = models.ForeignKey("events.Artist", on_delete=models.CASCADE, null=True, blank=True, related_name="reports")
+    reason = models.CharField(max_length=2000, blank=True)
     good_faith = models.BooleanField(
         default=False, db_default=False, help_text="The reporter confirmed the report is accurate and in good faith."
     )
@@ -205,7 +222,12 @@ class Report(models.Model):
     class Meta:
         ordering = ["-created_at"]
         constraints = [
-            models.CheckConstraint(condition=_exactly_one("review", "comment", "event"), name="report_one_target"),
+            models.CheckConstraint(
+                condition=_exactly_one(
+                    "review", "comment", "event", "person", "media_list", "venue", "promoter", "artist"
+                ),
+                name="report_one_target",
+            ),
             models.UniqueConstraint(
                 fields=["reporter", "review"], condition=Q(review__isnull=False), name="unique_review_report"
             ),
@@ -222,7 +244,8 @@ class Report(models.Model):
 
     @property
     def target(self):
-        return self.review or self.comment or self.event
+        field = next((f for f in self.TARGETS if getattr(self, f"{f}_id")), None)
+        return getattr(self, field) if field else None
 
     @property
     def contact_email(self):

@@ -113,6 +113,8 @@ def export_data(request):
             "last_login": _local(user.last_login),
             "terms_version": user.terms_version.isoformat() if user.terms_version else None,
             "terms_accepted_at": _local(user.terms_accepted_at),
+            "suspension_warning_at": _local(user.suspension_notice_at),
+            "suspension_reason": user.suspension_reason,
             "email_addresses": [
                 {"email": a.email, "verified": a.verified, "primary": a.primary}
                 for a in user.emailaddress_set.all()
@@ -217,7 +219,7 @@ def export_data(request):
         ],
         "reports": [
             {
-                "about": "review" if r.review_id else "comment" if r.comment_id else "event",
+                "about": next(f for f in r.TARGETS if getattr(r, f"{f}_id")),
                 "reason": r.reason,
                 "status": r.status,
                 "at": _local(r.created_at),
