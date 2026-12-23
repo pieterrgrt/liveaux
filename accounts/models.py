@@ -3,6 +3,7 @@ import secrets
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.urls import reverse
 from django.utils import timezone
 
 
@@ -55,6 +56,10 @@ class User(AbstractUser):
     terms_version = models.DateField(null=True, blank=True, editable=False)
     terms_accepted_at = models.DateTimeField(null=True, blank=True, editable=False)
 
+    # Suspension (terms 7): the warning comes first. The db_default keeps the previous version of the code working.
+    suspension_notice_at = models.DateTimeField(null=True, blank=True, editable=False)
+    suspension_reason = models.TextField(blank=True, default="", db_default="", editable=False)
+
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
 
@@ -67,6 +72,9 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.display_name or self.email
+
+    def get_absolute_url(self):
+        return reverse("social:person", args=[self.pk])
 
     @property
     def public_name(self):

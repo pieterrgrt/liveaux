@@ -12,6 +12,7 @@
     {% if is_own and entries %}<a class="link-button" href="{% url 'logbook:export_csv' %}">Download as CSV</a>{% endif %}
     {% if is_own %}<a class="link-button" href="{% url 'logbook:import' %}">Import from CSV</a>{% endif %}
     {% if not is_own %}{% include "social/_share.html" with title=owner.public_name|add:"'s log" %}{% endif %}
+    {% include "social/_report_link.html" with kind="profile" pk=owner.pk mine=is_own %}
   </div>
 </header>
 

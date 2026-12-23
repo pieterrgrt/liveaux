@@ -10,8 +10,8 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from events.models import Event
-from library.models import Item
+from events.models import Artist, Event, Promoter, Venue
+from library.models import Item, MediaList
 
 from . import moderation, services
 from .forms import CommentForm, DecisionForm, ReportForm, ReviewForm
@@ -174,11 +174,24 @@ def delete_comment(request, pk):
 # Moderation
 
 
+# What can be reported: the name in the URL, and the model and Report field behind it.
+REPORTABLE = {
+    "review": (Review, "review"),
+    "comment": (Comment, "comment"),
+    "event": (Event, "event"),
+    "profile": (get_user_model(), "person"),
+    "list": (MediaList, "media_list"),
+    "venue": (Venue, "venue"),
+    "promoter": (Promoter, "promoter"),
+    "artist": (Artist, "artist"),
+}
+HIDEABLE = ("review", "comment", "event")
+
+
 def _content(kind, pk):
-    models = {"review": Review, "comment": Comment, "event": Event}
-    if kind not in models:
+    if kind not in REPORTABLE:
         raise Http404
-    return get_object_or_404(models[kind], pk=pk)
+    return get_object_or_404(REPORTABLE[kind][0], pk=pk)
 
 
 def _page_of(content, kind):
@@ -187,8 +200,12 @@ def _page_of(content, kind):
 
 
 def _side_of(content, kind):
-    if kind == "event":
+    if kind in ("event", "venue", "promoter", "artist"):
         return "live"
+    if kind == "list":
+        return "aux"
+    if kind == "profile":
+        return None
     about = content.target
     return services.side_of(about.target if isinstance(about, Review) else about)
 
@@ -200,6 +217,8 @@ def hide(request, kind, pk):
 
     Hiding takes two steps: the first click asks why, because the writer has to hear that.
     """
+    if kind not in HIDEABLE:
+        raise Http404
     content = _content(kind, pk)
     page_of = _page_of(content, kind)
     if content.is_hidden:
@@ -228,6 +247,14 @@ def _may_see(user, content, kind):
     """Whether the page this is on is open to this visitor."""
     if user.is_staff:
         return True
+    if kind == "profile":
+        return content.is_active and (
+            content.log_is_public or content.library_is_public or content.reviews.visible_to(user).exists()
+        )
+    if kind == "list":
+        return content.visible_to(user)
+    if kind in ("venue", "promoter", "artist"):
+        return True
     if content.is_hidden:
         return False
     if kind == "event":
@@ -244,13 +271,16 @@ def _save_report(request, form, kind, content):
     """Stores the report; returns None when this person already reported this."""
     user = request.user
     report = form.save(commit=False)
-    setattr(report, kind, content)
+    field = REPORTABLE[kind][1]
+    setattr(report, field, content)
     if user.is_authenticated:
         report.reporter = user
-        mine = Report.objects.filter(reporter=user, **{kind: content})
+        mine = Report.objects.filter(reporter=user, **{field: content})
+        if kind not in HIDEABLE:  # a profile or page changes: report it again once the last one is settled
+            mine = mine.filter(status=Report.Status.OPEN)
     else:
         mine = Report.objects.filter(
-            reporter=None, reporter_email__iexact=report.reporter_email, status=Report.Status.OPEN, **{kind: content}
+            reporter=None, reporter_email__iexact=report.reporter_email, status=Report.Status.OPEN, **{field: content}
         )
     if report.contact_email and mine.exists():
         return None
@@ -263,16 +293,15 @@ def _save_report(request, form, kind, content):
 
 
 def report(request, kind, pk):
-    """Anyone can report a review, comment or event, also without an account (DSA art. 16)."""
+    """Anyone can report what others can see, also without an account (DSA art. 16)."""
     content = _content(kind, pk)
     user = request.user
     if not _may_see(user, content, kind):
         raise Http404
     page_of = _page_of(content, kind)
     _set_side(request, _side_of(content, kind))
-    author = moderation.author_of(content)
-    if user.is_authenticated and author == user:
-        messages.error(request, "That's yours. You can delete it instead.")
+    if user.is_authenticated and user in moderation.owners_of(content):
+        messages.error(request, "That's yours. You can change or delete it instead.")
         return redirect(page_of.get_absolute_url())
     form = ReportForm(request.POST or None, user=user)
     if request.method == "POST" and form.is_valid():
@@ -318,5 +347,11 @@ def person(request, pk):
     return render(
         request,
         "social/person.html",
-        {"owner": owner, "reviews": services.mark_liked(request.user, reviews[:100]), "review_count": reviews.count(), "is_own": owner == request.user},
+        {
+            "owner": owner,
+            "reviews": services.mark_liked(request.user, reviews[:100]),
+            "review_count": reviews.count(),
+            "is_own": owner == request.user,
+            "reportable": _may_see(request.user, owner, "profile"),
+        },
     )

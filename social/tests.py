@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from accounts.models import User
 from events.models import Category, City, Event, Venue
-from library.models import Entry, Item, MediaType, Source, Status
+from library.models import Entry, Item, MediaList, MediaType, Source, Status
 from logbook.models import LogEntry
 
 from . import moderation
@@ -764,3 +764,70 @@ class PageTests(SocialTestCase):
         response = self.client.post(self.write_url(self.past), {"body": ""})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "This field is required")
+
+
+@override_settings(EMAIL_CAN_SEND=True)
+class ReportPagesTests(SocialTestCase):
+    """Names, public lists and venue pages can be reported too; staff change them by hand."""
+
+    def report(self, kind, pk, reason="Rude name"):
+        return self.client.post(reverse("social:report", args=[kind, pk]), {"reason": reason, "good_faith": "on"})
+
+    def test_profile_list_and_venue_can_be_reported(self):
+        self.other.log_is_public = True
+        self.other.save()
+        shared = MediaList.objects.create(user=self.other, name="Shared", is_public=True)
+        venue = self.past.venue
+        self.client.force_login(self.fan)
+        for kind, target in [("profile", self.other), ("list", shared), ("venue", venue)]:
+            url = reverse("social:report", args=[kind, target.pk])
+            self.assertEqual(self.client.get(url).status_code, 200, kind)
+            self.report(kind, target.pk)
+            self.report(kind, target.pk)  # still open: stored once
+        self.assertEqual([r.target for r in Report.objects.order_by("pk")], [self.other, shared, venue])
+        for page in [reverse("logbook:public", args=[self.other.pk]), shared.get_absolute_url(), venue.get_absolute_url()]:
+            self.assertContains(self.client.get(page), ">Report</a>")
+
+    def test_private_things_and_your_own_cannot_be_reported(self):
+        private = MediaList.objects.create(user=self.other, name="Mine only")
+        self.client.force_login(self.fan)
+        self.assertEqual(self.client.get(reverse("social:report", args=["list", private.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("social:report", args=["profile", self.nameless.pk])).status_code, 404)
+        shared = MediaList.objects.create(user=self.fan, name="My own", is_public=True)
+        self.report("list", shared.pk)
+        self.assertFalse(Report.objects.exists())
+
+    def test_deciding_tells_owner_and_reporter(self):
+        shared = MediaList.objects.create(user=self.other, name="Shared", is_public=True)
+        Report.objects.create(reporter=self.fan, media_list=shared, reason="Insult")
+        told = moderation.hide(shared, self.staff, note="The name was an insult; we made the list private.")
+        self.assertTrue(told)
+        report = Report.objects.get()
+        self.assertEqual(report.status, Report.Status.ACTIONED)
+        self.assertEqual(sorted(m.to[0] for m in mail.outbox), [self.fan.email, self.other.email])
+        self.assertIn("made the list private", " ".join(m.body for m in mail.outbox))
+
+    def test_hide_button_is_not_for_pages(self):
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.post(reverse("social:hide", args=["venue", self.past.venue.pk])).status_code, 404)
+
+
+class AdminCannotDeleteOthersWordsTests(SocialTestCase):
+    def test_reviews_comments_and_events_with_talk_are_hidden_not_deleted(self):
+        boss = User.objects.create_superuser("boss@example.com", "pw")
+        self.client.force_login(boss, backend="django.contrib.auth.backends.ModelBackend")
+        review = self.review(target=self.past)
+        self.assertEqual(self.client.post(reverse("admin:social_review_delete", args=[review.pk]), {"post": "yes"}).status_code, 403)
+        self.assertEqual(self.client.post(reverse("admin:events_event_delete", args=[self.past.pk]), {"post": "yes"}).status_code, 403)
+        self.client.post(reverse("events:delete_event", args=[self.past.pk]))
+        self.assertTrue(Review.objects.filter(pk=review.pk).exists())
+        # An event nobody else had a hand in can go.
+        self.client.post(reverse("admin:events_event_delete", args=[self.future.pk]), {"post": "yes"})
+        self.assertFalse(Event.objects.filter(pk=self.future.pk).exists())
+
+    def test_removing_an_account_still_works(self):
+        boss = User.objects.create_superuser("boss@example.com", "pw")
+        self.client.force_login(boss, backend="django.contrib.auth.backends.ModelBackend")
+        self.review()
+        self.client.post(reverse("admin:accounts_user_delete", args=[self.other.pk]), {"post": "yes"})
+        self.assertFalse(User.objects.filter(pk=self.other.pk).exists())

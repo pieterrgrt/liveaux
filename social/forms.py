@@ -91,7 +91,7 @@ class ReportForm(forms.ModelForm):
         model = Report
         fields = ["reason", "reporter_name", "reporter_email", "good_faith"]
         widgets = {
-            "reason": forms.Textarea(attrs={"rows": 3, "maxlength": 500}),
+            "reason": forms.Textarea(attrs={"rows": 4, "maxlength": 2000}),
             "reporter_name": forms.TextInput(attrs={"autocomplete": "name"}),
             "reporter_email": forms.EmailInput(attrs={"autocomplete": "email"}),
         }
