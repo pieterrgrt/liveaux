@@ -16,7 +16,7 @@ from accounts.models import User
 from social.models import Comment, Review
 
 from . import providers, ratings, services
-from .models import Entry, ExternalRating, Item, ListItem, MediaList, MediaType, Play, Source, Status
+from .models import Entry, ExternalRating, Item, ListItem, MediaList, MediaType, Play, RequestSlot, Source, Status
 
 
 class FakeWeb:
@@ -568,6 +568,45 @@ class MusicBrainzTests(SourceTestCase):
         self.assertEqual(providers.musicbrainz_search(MediaType.MUSIC, "x"), [])
 
 
+class RequestSlotTests(SourceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.now = timezone.now()
+        clock = mock.patch.object(providers.timezone, "now", lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.web(("/release-group", {"release-groups": []}))
+
+    def waits(self):
+        return [round(call.args[0], 1) for call in providers.time.sleep.call_args_list]
+
+    def test_everyone_gets_the_next_free_moment(self):
+        for _ in range(3):  # at the same moment, as if from three processes
+            providers.musicbrainz_search(MediaType.MUSIC, "x")
+        self.assertEqual(self.waits(), [1.1, 2.2])
+
+    def test_keeps_to_what_another_process_took(self):
+        RequestSlot.objects.create(name="musicbrainz", next_at=self.now + timedelta(seconds=5))
+        providers.musicbrainz_search(MediaType.MUSIC, "x")
+        self.assertEqual(self.waits(), [5.0])
+        self.assertEqual(RequestSlot.objects.get().next_at, self.now + timedelta(seconds=6.1))
+
+    def test_no_wait_when_it_was_quiet(self):
+        RequestSlot.objects.create(name="musicbrainz", next_at=self.now - timedelta(hours=1))
+        providers.musicbrainz_search(MediaType.MUSIC, "x")
+        self.assertEqual(self.waits(), [])
+
+
+class UserAgentTests(TestCase):
+    def test_has_the_address_from_the_impressum(self):
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("stop")) as urlopen:
+            with self.assertRaises(providers.ProviderError):
+                providers._get_json("https://openlibrary.org/search.json")
+        agent = urlopen.call_args.args[0].get_header("User-agent")
+        self.assertIn("privacy@liveaux.eu", agent)
+        self.assertContains(self.client.get("/impressum/"), "privacy@liveaux.eu")
+
+
 class ApplePodcastsTests(SourceTestCase):
     def test_search_and_fetch(self):
         podcast = {
@@ -583,8 +622,22 @@ class ApplePodcastsTests(SourceTestCase):
         self.web(("/search", {"results": [podcast]}), ("/lookup", {"results": [podcast]}))
         [result] = providers.itunes_search(MediaType.PODCAST, "the daily")
         self.assertIsNone(result["year"])  # releaseDate is the newest episode
+        self.assertEqual(result["cover_url"], "")
         data = providers.itunes_fetch(MediaType.PODCAST, "1200361736")
-        self.assertEqual((data["total"], data["genres"]), (2761, ["Daily News"]))
+        self.assertEqual((data["total"], data["genres"], data["cover_url"]), (2761, ["Daily News"], ""))
+        self.assertEqual(data["url"], podcast["collectionViewUrl"])
+
+    def test_migration_clears_the_covers(self):
+        migration = importlib.import_module("library.migrations.0005_request_slot_no_podcast_covers")
+        fields = {"title": "X", "cover": b"x", "cover_type": "image/jpeg", "cover_url": "https://example.com/x.jpg"}
+        podcast = Item.objects.create(source=Source.ITUNES, media_type=MediaType.PODCAST, source_id="1", url="https://podcasts.apple.com/1", **fields)
+        book = Item.objects.create(source=Source.OPENLIBRARY, media_type=MediaType.BOOK, source_id="OL1W", **fields)
+        migration.clear_podcast_covers(apps, None)
+        podcast.refresh_from_db()
+        book.refresh_from_db()
+        self.assertEqual((podcast.cover, podcast.cover_type, podcast.cover_url, podcast.cover_src), (None, "", "", ""))
+        self.assertEqual(podcast.url, "https://podcasts.apple.com/1")
+        self.assertEqual(bytes(book.cover), b"x")
 
 
 class SearchCacheTests(SourceTestCase):

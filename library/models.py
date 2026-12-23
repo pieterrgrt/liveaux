@@ -428,3 +428,14 @@ class ExternalRating(models.Model):
         if self.value is None or not self.scale:
             return None
         return max(0, min(100, round(100 * self.value / self.scale)))
+
+
+class RequestSlot(models.Model):
+    """When a source may be asked something again, for sources that limit requests. In the database because every
+    process has to keep to it together: see providers._wait_for_slot."""
+
+    name = models.CharField(max_length=40, primary_key=True)
+    next_at = models.DateTimeField()
+
+    def __str__(self):
+        return self.name

@@ -15,21 +15,23 @@ import html
 import json
 import logging
 import re
-import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 
 from django.conf import settings
 from django.core.cache import cache
+from django.db import transaction
+from django.utils import timezone
 
-from .models import MediaType, Source
+from .models import MediaType, RequestSlot, Source
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = "liveaux/1.0 (+https://liveaux.eu)"
+# Open Library and MusicBrainz ask for an address; it's the one in the Impressum.
+USER_AGENT = f"liveaux/1.0 (+https://liveaux.eu; {settings.CONTACT_EMAIL})"
 TIMEOUT = 10
 
 
@@ -267,20 +269,33 @@ def openlibrary_fetch(media_type, source_id):
     }
 
 
-# MusicBrainz: albums. No key needed, but no more than one request a second.
+# MusicBrainz: albums. No key needed, but no more than one request a second, for all of liveaux together.
 
 MUSICBRAINZ = "https://musicbrainz.org/ws/2"
-_last_musicbrainz_call = [0.0]
-_musicbrainz_lock = threading.Lock()
+MUSICBRAINZ_INTERVAL = timedelta(seconds=1.1)  # a little over a second, as requests don't all travel equally fast
+
+
+def _wait_for_slot(name, interval, extra=timedelta()):
+    """Wait for this process's turn, so all processes together ask at most once per `interval`.
+
+    Each caller takes the next free moment while the row is locked, and only sleeps after letting go of it.
+    `extra` postpones that moment, and with it everyone after it."""
+    with transaction.atomic():
+        now = timezone.now()
+        RequestSlot.objects.get_or_create(name=name, defaults={"next_at": now})
+        slot = RequestSlot.objects.select_for_update().get(name=name)
+        now = timezone.now()  # waiting for the lock took time
+        turn = max(now + extra, slot.next_at)
+        slot.next_at = turn + interval
+        slot.save(update_fields=["next_at"])
+    wait = (turn - now).total_seconds()
+    if wait > 0:
+        time.sleep(wait)
 
 
 def _musicbrainz(path, timeout=None, **params):
     for attempt in range(2):
-        with _musicbrainz_lock:
-            wait = 1.0 + attempt - (time.monotonic() - _last_musicbrainz_call[0])
-            if wait > 0:
-                time.sleep(wait)
-            _last_musicbrainz_call[0] = time.monotonic()
+        _wait_for_slot("musicbrainz", MUSICBRAINZ_INTERVAL, extra=timedelta(seconds=attempt))
         try:
             return _get_json(f"{MUSICBRAINZ}{path}", params={**params, "fmt": "json"}, timeout=timeout)
         except ProviderError as error:
@@ -356,7 +371,7 @@ def musicbrainz_fetch(media_type, source_id):
     }
 
 
-# Apple Podcasts directory: podcasts. No key needed.
+# Apple Podcasts directory: podcasts. No key needed. No covers: Apple allows its artwork for promoting its store only.
 
 ITUNES = "https://itunes.apple.com"
 
@@ -369,7 +384,7 @@ def _podcast(r, media_type):
         "title": r.get("collectionName", ""),
         "year": None,  # releaseDate is the newest episode, not when the podcast started
         "creator": r.get("artistName", ""),
-        "cover_url": r.get("artworkUrl600") or r.get("artworkUrl100") or "",
+        "cover_url": "",
     }
 
 
@@ -391,7 +406,7 @@ def itunes_fetch(media_type, source_id):
         "description": "",
         "genres": [g for g in r.get("genres", []) if g != "Podcasts"],
         "total": r.get("trackCount"),
-        "cover_url": r.get("artworkUrl600") or "",
+        "cover_url": "",
         "url": r.get("collectionViewUrl", ""),
     }
 
@@ -920,7 +935,6 @@ COVER_HOSTS = (
     "covers.openlibrary.org",
     "coverartarchive.org",
     "images.igdb.com",
-    ".mzstatic.com",
     "static.tvmaze.com",
     "upload.wikimedia.org",
     "thumb.wikimedia.org",
@@ -931,7 +945,7 @@ MAX_COVER_BYTES = 3 * 1024 * 1024
 def cover_allowed(url):
     parts = urllib.parse.urlsplit(url)
     host = parts.hostname or ""
-    return parts.scheme == "https" and any(host == h or (h.startswith(".") and host.endswith(h)) for h in COVER_HOSTS)
+    return parts.scheme == "https" and host in COVER_HOSTS
 
 
 def fetch_cover(url):

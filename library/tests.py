@@ -510,6 +510,6 @@ class PagesTests(LibraryTestCase):
     def test_cover_proxy_only_serves_signed_known_hosts(self):
         self.assertFalse(providers.cover_allowed("https://evil.example/x.jpg"))
         self.assertFalse(providers.cover_allowed("http://image.tmdb.org/x.jpg"))
-        self.assertTrue(providers.cover_allowed("https://is3-ssl.mzstatic.com/x.jpg"))
+        self.assertFalse(providers.cover_allowed("https://is3-ssl.mzstatic.com/x.jpg"))
         response = self.client.get(reverse("library:cover_proxy"), {"u": "https://evil.example/x.jpg"})
         self.assertEqual(response.status_code, 404)
