@@ -15,7 +15,7 @@
     <dt><a href="{{ source.url }}" rel="noopener noreferrer">{{ source.name }}</a></dt>
     <dd>{{ source.use }}<br>
       <span class="muted">Licence:</span> {% for before, licence in source.licences %}{{ before }}<a href="{{ licence.1 }}" rel="noopener noreferrer">{{ licence.0 }}</a>{% if not forloop.last %}; {% endif %}{% endfor %}{{ source.note }} ·
-      <a href="{{ source.terms }}" rel="noopener noreferrer" aria-label="What {{ source.name }} says about reuse">Terms</a></dd>
+      <a href="{{ source.terms }}" rel="noopener noreferrer" aria-label="Terms of {{ source.name }}">Terms</a></dd>
   </div>
   {% endfor %}
 </dl>

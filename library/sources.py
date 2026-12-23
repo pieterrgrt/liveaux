@@ -50,7 +50,7 @@ def used_sources():
         {
             "name": "MusicBrainz",
             "url": "https://musicbrainz.org/",
-            "use": "Albums: title, artist, release date, tracks, length, genres and average rating.",
+            "use": "Albums: title, artist, release date, short note, tracks, length, genres and average rating.",
             "licences": [("", CC0), ("genres and ratings: ", CC_BY_NC_SA)],
             "terms": "https://musicbrainz.org/doc/MusicBrainz_Database",
         },
