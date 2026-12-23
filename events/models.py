@@ -5,6 +5,8 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from .grounds import Ground
+
 
 class Membership(models.Model):
     """A user who manages a venue, promoter or artist page."""
@@ -273,10 +275,7 @@ class EventSubmission(models.Model):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
-    class Ground(models.TextChoices):
-        # Rules from the terms of use come here once there are terms.
-        ILLEGAL = "illegal", "Illegal content (EU or national law)"
-        EDITORIAL = "editorial", "Not something we list (incomplete, incorrect, double or not a cultural event)"
+    Ground = Ground
 
     STATUS_CHOICES = [(PENDING, "Waiting for review"), (APPROVED, "Approved"), (REJECTED, "Rejected")]
 
@@ -305,7 +304,10 @@ class EventSubmission(models.Model):
     )
 
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING)
-    review_note = models.TextField(blank=True, help_text="What is wrong with it. Needed to reject, and sent to the submitter.")
+    review_note = models.TextField(
+        blank=True,
+        help_text="What is wrong with it. Needed to reject, and sent to the submitter. If it's illegal, name the law.",
+    )
     rejection_ground = models.CharField(
         max_length=20, choices=Ground.choices, blank=True, default="", db_default=""
     )

@@ -1,3 +1,5 @@
+import re
+
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.helpers import ActionForm
@@ -145,6 +147,11 @@ class EventSubmissionAdmin(admin.ModelAdmin):
             if not submission.review_note.strip():
                 self.message_user(
                     request, f"{submission}: write a review note first. The submitter has to hear why.", messages.ERROR
+                )
+                continue
+            if ground == EventSubmission.Ground.ILLEGAL and not re.search(r"§|\bart(icle\b|\.)?\s*\d", submission.review_note, re.I):
+                self.message_user(
+                    request, f"{submission}: name the law it breaks in the review note, e.g. § 185 StGB.", messages.ERROR
                 )
                 continue
             submission.reject(ground=ground)

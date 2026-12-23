@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Terms of use — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Terms of use</h1>
+  <p class="page-meta">Version of {{ version|date:"j F Y" }}</p>
+</header>
+
+<h2>1. Who we are</h2>
+<p>liveaux is run by Pieter Regoort, Marchlewskistraße 63, 10243 Berlin, Germany (see the <a href="{% url 'impressum' %}">Impressum</a>). “We” and “liveaux” mean that person. These terms apply when you create an account, and to everything you put on liveaux. You can read most of liveaux without an account.</p>
+
+<h2>2. Your account</h2>
+<p>liveaux is free. You need to be at least 16 to have an account. Use your own email address and keep your password to yourself. You can delete your account at any time in your settings. That ends this agreement at once. The <a href="{% url 'privacy' %}">privacy page</a> says what happens to your data.</p>
+
+<h2>3. What you write stays yours</h2>
+<p>You keep all rights in what you post. You allow us to store it and show it on liveaux, for as long as it is on liveaux and only to run the site. This permission is free and not exclusive, and it ends when you delete the content. Copies in backups disappear when those backups are replaced. Events you published on a venue or organiser page stay online when you delete your account, because they belong to that page. Only post what you are allowed to post.</p>
+
+<h2 id="rules">4. What isn't allowed</h2>
+<p>These rules apply to everything others can see: reviews, comments, names, public logs, public lists, venue, organiser and artist pages, and events.</p>
+<ul>
+  <li><strong>4.1 Illegal content.</strong> Anything that breaks EU law or the law of an EU country that applies. Examples: threats, incitement to hatred, criminal insult, defamation, sexual abuse of children, and content that infringes copyright.</li>
+  <li><strong>4.2 Terrorist content.</strong> Content that incites, glorifies or gives instructions for terrorism, or recruits for it. We remove it as soon as we know about it, and we carry out removal orders from authorities within the time the law sets. We don't use automated tools to look for it.</li>
+  <li><strong>4.3 Harassment.</strong> Attacking, threatening or repeatedly bothering a person, or calling on others to do so. You can be hard on a show, a film or a performance. Don't attack people for who they are.</li>
+  <li><strong>4.4 Other people's private data.</strong> Someone's home address, phone number, email address, private messages or health details without their permission.</li>
+  <li><strong>4.5 Pretending.</strong> Posing as another person, venue or organiser, or running a page for a venue, organiser or artist without being allowed to.</li>
+  <li><strong>4.6 Reviews that aren't yours.</strong> Reviews you were paid for, or reviews of your own event or work, unless you say so in the review.</li>
+  <li><strong>4.7 Spam.</strong> Advertising in reviews or comments, the same text over and over, links meant to deceive, and accounts run by programs.</li>
+</ul>
+<p>A negative review is not a reason to take something down.</p>
+
+<h2>5. Events and pages</h2>
+<p>You can send in events, or publish them on a page you manage. liveaux lists cultural events that are open to the public. An event needs a correct title, date and place, and it can't already be listed. We read every event you send in before it is published. We may turn down or hide an event that doesn't meet these conditions, and we tell you why. Events are listed by date. Nobody can pay for a better place.</p>
+<p>Tickets are sold by the venue or organiser. You buy from them, not from us.</p>
+
+<h2>6. How we moderate</h2>
+<p>A person makes every decision. We don't use algorithms to find or judge content. There are automatic limits on how much you can post in a short time, and a filter against automated reports.</p>
+<p>We don't check reviews and comments before they appear. We look at them when someone reports them, or when we come across something ourselves.</p>
+<p>If something breaks the law or these terms, we may hide it, or turn down an event. We choose the lightest measure that works, and we weigh your freedom of expression against the rights of others.</p>
+<p>If we hide something of yours, we email you straight away: what we hid, the facts, the rule or law it breaks, whether someone reported it, and what you can do about it. Hidden content isn't deleted while you can still object.</p>
+<p><strong>If you disagree,</strong> reply to that email or write to <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> within six months. Say why. A person looks at it again and gives you a new, reasoned decision. If we were wrong, we put it back. You can also go to court at any time, without objecting first.</p>
+
+<h2>7. Suspending or closing accounts</h2>
+<p>We may suspend or close your account if you break these terms seriously, or again after we warned you. We tell you beforehand, say why, and give you at least 14 days to respond. Then we decide, and we explain the decision.</p>
+<p>We may suspend an account first and hear you straight afterwards only if waiting would put someone in danger, if the law or an authority requires it, or if the account is clearly run by a program to send spam.</p>
+<p>If you use liveaux for your business and we end the service altogether, we tell you at least 30 days before, unless the law allows less.</p>
+
+<h2>8. Reporting something</h2>
+<p>Anyone can report content, with or without an account. Use the <strong>Report</strong> link next to a review, comment or event. For anything else, email <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> with the exact link.</p>
+<p>Tell us what is wrong and why you think it is illegal or breaks these terms, give your name and email address, and confirm that you make the report in good faith. For sexual abuse of children you can leave out your name and email address.</p>
+<p>We confirm that we got your report. A person reads it, and we tell you what we decide and what you can do if you disagree. We don't tell the writer who reported them, unless it is strictly necessary, for example to judge a copyright claim.</p>
+<p>If someone is in danger right now, call the police first (112 in the EU).</p>
+
+<h2 id="contact">9. Contact points</h2>
+<p>For users (Article 12 of the Digital Services Act): <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>. A person reads and answers your message.</p>
+<p>For authorities of the member states, the European Commission and the European Board for Digital Services (Article 11 of the Digital Services Act), and for removal orders under Regulation (EU) 2021/784: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</p>
+<p>Languages: German, English and Dutch.</p>
+<p>You can complain about how we apply the Digital Services Act to the Digital Services Coordinator of the country you are in. In Germany that is the Bundesnetzagentur (<a href="https://www.dsc.bund.de/">dsc.bund.de</a>).</p>
+
+<h2>10. Changes to the site and to these terms</h2>
+<p>We may change or stop liveaux. If we stop, we tell you at least 30 days before, so you can download your data.</p>
+<p>We email you about important changes to these terms at least 15 days before they apply, and say what changes. New terms that need your agreement only apply once you have agreed. If you don't agree, you can delete your account.</p>
+
+<h2>11. Law</h2>
+<p>German law applies. If you are a consumer living in another country, you keep the protection of the mandatory rules of that country, and you can go to court there. Statutory rules on liability apply. If one part of these terms is invalid, the rest stays in force.</p>
+{% endblock %}

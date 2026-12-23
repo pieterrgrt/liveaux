@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+from datetime import date
 from pathlib import Path
 
 import dj_database_url
@@ -175,7 +176,7 @@ ACCOUNT_USER_MODEL_USERNAME_FIELD = None
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 ACCOUNT_UNIQUE_EMAIL = True
 ACCOUNT_LOGOUT_REDIRECT_URL = "/"
-ACCOUNT_FORMS = {"reset_password": "accounts.forms.ResetPasswordForm"}
+ACCOUNT_FORMS = {"reset_password": "accounts.forms.ResetPasswordForm", "signup": "accounts.forms.SignupForm"}
 LOGIN_REDIRECT_URL = "accounts:dashboard"
 LOGIN_URL = "account_login"
 
@@ -216,6 +217,10 @@ if ACCOUNT_EMAIL_VERIFICATION not in ("mandatory", "optional", "none"):
 # Stay logged in: liveaux is mostly used from a phone. A year, unless you log out.
 ACCOUNT_SESSION_REMEMBER = True
 SESSION_COOKIE_AGE = int(os.environ.get("SESSION_COOKIE_AGE", str(60 * 60 * 24 * 365)))
+
+# The date of the terms of use in templates/terms.html. Change it together with the text: it is stored
+# with every new account as the version that person agreed to.
+TERMS_VERSION = date(2026, 12, 23)
 
 # Shown in the privacy statement as the address for data requests.
 CONTACT_EMAIL = os.environ.get("LIVEAUX_CONTACT_EMAIL", "privacy@liveaux.eu")

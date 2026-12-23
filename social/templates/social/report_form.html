@@ -8,7 +8,7 @@
 <header class="page-head">
   <h1>Something wrong?</h1>
   <p class="page-meta">Report {% if kind == "event" %}an{% else %}a{% endif %} {{ kind }}</p>
-  <p class="page-meta">Someone at liveaux reads every report. If it's illegal, it comes down.</p>
+  <p class="page-meta">Someone at liveaux reads every report. If it's illegal or breaks the <a href="{% url 'terms' %}">terms of use</a>, we hide it.</p>
 </header>
 
 <blockquote class="report-quote">

@@ -294,6 +294,8 @@ class SubmissionTests(TestCase):
         submission.refresh_from_db()
         self.assertEqual((submission.status, mail.outbox), (EventSubmission.PENDING, []))
         EventSubmission.objects.filter(pk=submission.pk).update(review_note="This is an advert.")
+        self.client.post(url, action | {"ground": "illegal"})  # which law? (DSA art. 17(3)(d))
+        self.assertEqual(mail.outbox, [])
         self.client.post(url, action | {"ground": "editorial"})
         submission.refresh_from_db()
         self.assertEqual(submission.rejection_ground, "editorial")
