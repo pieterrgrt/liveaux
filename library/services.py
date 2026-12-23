@@ -3,7 +3,6 @@
 import logging
 from datetime import datetime, time, timedelta
 
-from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -100,18 +99,23 @@ def store_cover(item):
 
 
 def replace_anilist(item):
-    """AniList's terms don't allow trackers, so its titles move to Wikidata, which knows AniList's ids. Without
-    a match the item stays as if added by hand. What people logged stays either way. Returns the item that's
-    left. Raises ProviderError."""
+    """AniList's terms don't allow trackers, so its titles move to Wikidata, which knows AniList's ids.
+
+    The item stays as if added by hand when Wikidata doesn't know it, when Wikidata has several AniList titles
+    (seasons) under one entry, or when liveaux already has that entry: merging could lose what people logged.
+    Raises ProviderError.
+    """
     qid = ratings.wikidata_id(item)
+    if qid:
+        prop = ratings.WIKIDATA_ID_PROPERTY[item.source, item.media_type]
+        entity = providers.wikidata_entities([qid], props="claims").get(qid) or {}
+        taken = Item.objects.filter(source=Source.WIKIDATA, media_type=item.media_type, source_id=qid).exists()
+        if taken or len(set(providers.wikidata_values(entity, prop))) != 1:
+            qid = ""
     if not qid:
         item.source, item.source_id, item.url = Source.MANUAL, "", ""
         item.save()
         return item
-    target = Item.objects.filter(source=Source.WIKIDATA, media_type=item.media_type, source_id=qid).first()
-    if target:
-        merge(item, target)
-        return target
     data = providers.fetch(Source.WIKIDATA, item.media_type, qid)
     item.source, item.source_id = Source.WIKIDATA, qid
     _apply(item, data)
@@ -121,38 +125,10 @@ def replace_anilist(item):
 
 
 @transaction.atomic
-def merge(old, new):
-    """Move everything everyone has on `old` to `new`, and delete `old`."""
+def move(user, old, new):
+    """Move what one person has on `old` to `new`. `old` goes when nobody has anything on it any more."""
     from social.models import Comment, Review
 
-    for user in get_user_model().objects.filter(
-        Q(library_entries__item=old) | Q(plays__item=old) | Q(copies__item=old) | Q(media_lists__list_items__item=old)
-    ).distinct():
-        _move_records(user, old, new)
-    Comment.objects.filter(item=old).update(item=new)
-    for review in Review.objects.filter(item=old):
-        existing = Review.objects.filter(user=review.user_id, item=new).first()
-        if existing is None:
-            Review.objects.filter(pk=review.pk).update(item=new)
-            continue
-        # One review per person per title: keep both texts, and the replies.
-        existing.body = f"{existing.body}\n\n{review.body}"
-        existing.contains_spoilers |= review.contains_spoilers
-        existing.is_hidden |= review.is_hidden
-        existing.save()
-        review.comments.update(review=existing)
-    Item.objects.filter(pk=old.pk).delete()
-
-
-@transaction.atomic
-def move(user, old, new):
-    """Move what one person has on `old` to `new`. `old` goes when nobody else has anything on it."""
-    _move_records(user, old, new)
-    if not old.entries.exists() and not old.plays.exists():
-        old.delete()
-
-
-def _move_records(user, old, new):
     old_entry = Entry.objects.filter(user=user, item=old).first()
     if old_entry:
         entry = Entry.objects.filter(user=user, item=new).first()
@@ -181,6 +157,12 @@ def _move_records(user, old, new):
         else:
             li.item = new
             li.save()
+    Comment.objects.filter(user=user, item=old).update(item=new)
+    if not Review.objects.filter(user=user, item=new).exists():  # else the old review stays where it is
+        Review.objects.filter(user=user, item=old).update(item=new)
+    left = (old.entries, old.plays, old.copies, old.lists, old.reviews, old.comments)
+    if not any(manager.exists() for manager in left):
+        old.delete()
 
 
 def track(user, item, status=Status.PLANNING):

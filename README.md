@@ -123,7 +123,7 @@ die staan op de titelpagina. Posters die Wikipedia onder *fair use* toont, slaat
 Logo's en brede beelden ook: die passen niet in het vak van een cover. Dan staat er een vlak met de titel.
 
 **AniList** staat uit: de voorwaarden sluiten trackers uit. Titels die er nog vandaan kwamen, zet
-`refresh_library` om naar Wikidata. Kent Wikidata een titel niet, dan blijft die staan als met de hand
+`refresh_library` om naar Wikidata. Kent Wikidata een titel niet, heeft het er meerdere seizoenen onder, of staat de titel er al, dan blijft die staan als met de hand
 toegevoegd. Wat mensen erbij bewaarden, blijft altijd.
 
 **Een rechthebbende vraagt een cover weg te halen:** kies de titel in de admin onder *Items* en voer

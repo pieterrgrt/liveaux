@@ -414,18 +414,38 @@ class ReplaceAniListTests(SourceTestCase):
         self.assertEqual((item.pk, item.source, item.source_id, item.total), (self.item.pk, Source.WIKIDATA, "Q130377145", 28))
         self.assert_kept(item)
 
-    def test_already_there_from_wikidata(self):
-        other = User.objects.create_user("other@example.com", "pw")
-        target = Item.objects.create(source=Source.WIKIDATA, media_type=MediaType.ANIME, source_id="Q130377145", title="Frieren", refreshed_at=timezone.now())
-        Entry.objects.create(user=other, item=target, score=5)
-        Review.objects.create(user=other, item=self.item, body="Hm.")
-        Comment.objects.create(user=other, item=self.item, body="Same.")
+    def assert_by_hand(self):
+        self.item.refresh_from_db()
+        self.assertEqual((self.item.source, self.item.title), (Source.MANUAL, "Frieren"))
+        self.assert_kept(self.item)
+
+    def test_already_there_from_wikidata_is_not_merged(self):
+        Item.objects.create(source=Source.WIKIDATA, media_type=MediaType.ANIME, source_id="Q130377145", title="Frieren", refreshed_at=timezone.now())
         self.web(("wikidata.org", wikidata_with_lookup({"Q130377145": WD_FRIEREN}, "Q130377145")))
-        self.assertEqual(services.replace_anilist(self.item), target)
-        self.assertEqual(Item.objects.get(), target)
-        self.assertEqual(Entry.objects.get(user=self.user).item, target)
-        self.assertEqual(Play.objects.get().item, target)
-        self.assertEqual((target.reviews.count(), target.comments.count(), target.entries.count()), (2, 1, 2))
+        self.refresh()
+        self.assert_by_hand()
+
+    def test_several_seasons_in_one_wikidata_item_stay_apart(self):
+        ids = [{"rank": "normal", "mainsnak": {"datavalue": {"value": v}}} for v in ("154587", "182255")]
+        both = WD_FRIEREN | {"claims": WD_FRIEREN["claims"] | {"P8729": ids}}
+        self.web(("wikidata.org", wikidata_with_lookup({"Q130377145": both}, "Q130377145")))
+        self.refresh()
+        self.assert_by_hand()
+
+    def test_linking_leaves_what_others_wrote(self):
+        other = User.objects.create_user("other@example.com", "pw")
+        Item.objects.filter(pk=self.item.pk).update(source=Source.MANUAL, source_id="")
+        theirs = Review.objects.create(user=other, item=self.item, body="Hm.")
+        Comment.objects.create(user=self.user, item=self.item, body="Mine.")
+        target = Item.objects.create(source=Source.WIKIDATA, media_type=MediaType.ANIME, source_id="Q1", title="Frieren")
+        services.move(self.user, self.item, target)
+        self.assertEqual(Review.objects.get(user=self.user).item, target)
+        self.assertEqual(Comment.objects.get().item, target)
+        theirs.refresh_from_db()
+        self.assertEqual(theirs.item, self.item)
+        theirs.delete()
+        services.move(self.user, self.item, target)
+        self.assertFalse(Item.objects.filter(pk=self.item.pk).exists())
 
     def test_unknown_on_wikidata_becomes_added_by_hand(self):
         self.web(("wikidata.org", wikidata_with_lookup({}, "")))
