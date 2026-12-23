@@ -1,6 +1,11 @@
+import smtplib
 from unittest import mock
 
+from django.conf import settings
+from django.core import mail
+from django.core.cache import cache
 from django.test import TestCase, override_settings
+from django.urls import reverse
 
 from events.grounds import Ground
 
@@ -120,3 +125,37 @@ class LinkPreviewTests(TestCase):
         data = (Path(__file__).resolve().parent.parent / "events/static/events/share.png").read_bytes()
         self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual((int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")), (1200, 630))
+
+
+class ContactFormTests(TestCase):
+    DATA = {"name": "Ada\r\nBcc: x@example.com", "email": "ada@example.com", "message": "Hello <b>there</b>"}
+
+    def setUp(self):
+        cache.clear()
+        self.url = reverse("contact")
+
+    def test_goes_to_the_contact_address_only(self):
+        self.assertContains(self.client.get(self.url), 'name="message"')
+        self.assertRedirects(self.client.post(self.url, self.DATA), self.url)
+        [message] = mail.outbox
+        self.assertEqual((message.to, message.reply_to), ([settings.CONTACT_EMAIL], ["ada@example.com"]))
+        self.assertIn("Hello <b>there</b>", message.body)
+        self.assertNotIn("x@example.com", str(message.message().items()))
+
+    def test_invalid_or_bot_sends_nothing(self):
+        for wrong in ({"email": "no"}, {"email": "a,x@example.com"}, {"email": "a@example.com\nBcc: b@example.com"}, {"message": " "}, {"message": "x" * 5001}):
+            self.assertEqual(self.client.post(self.url, self.DATA | wrong).status_code, 400, wrong)
+        self.client.post(self.url, self.DATA | {"website": "x"})
+        self.assertEqual(mail.outbox, [])
+
+    def test_failure_is_said_and_keeps_the_text(self):
+        with mock.patch("config.contact.EmailMessage.send", side_effect=smtplib.SMTPException("down")):
+            response = self.client.post(self.url, self.DATA)
+        self.assertContains(response, settings.CONTACT_EMAIL, status_code=503)
+        self.assertContains(response, "Hello &lt;b&gt;there&lt;/b&gt;", status_code=503)
+
+    def test_hourly_limit(self):
+        with mock.patch("config.contact.PER_HOUR", 1):
+            self.client.post(self.url, self.DATA)
+            self.assertEqual(self.client.post(self.url, self.DATA).status_code, 503)
+        self.assertEqual(len(mail.outbox), 1)
