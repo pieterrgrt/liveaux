@@ -111,12 +111,17 @@ Zoeken en toevoegen via `/library/search/`. De gegevens komen van:
 Alles werkt dus zonder sleutels. Met een sleutel neemt TMDB of IGDB het over voor nieuwe zoekopdrachten;
 wat al in je bibliotheek staat blijft bij zijn bron. Zoekresultaten zeggen waar ze vandaan komen.
 Met de hand toegevoegde titels koppel je later met *Find details*.
-Samenvattingen uit Wikipedia staan er met bronvermelding (CC BY-SA). De zoekfunctie van Apple (iTunes)
+Onder een samenvatting uit Wikipedia staat een eigen regel met een link naar het artikel en de licentie
+(CC BY-SA 4.0), ook in de RSS-feed van lijsten (`Item.wikipedia_credit`). De zoekfunctie van Apple (iTunes)
 geeft geen films meer terug, daarom komen films zonder sleutel van Wikidata.
 
 Alle verzoeken gaan via de server (met een User-Agent met contactadres, korte time-outs en een cache van een
 uur voor zoekopdrachten), en covers worden door liveaux zelf opgeslagen en geserveerd: de browser
 van bezoekers praat nooit met die diensten.
+
+**Bronnen en licenties** staan op `/sources/`, met het contactadres voor rechthebbenden. De lijst komt uit
+`library/sources.py` en staat ook in de privacyverklaring; TMDB en IGDB alleen als hun sleutel is ingesteld.
+Komt er een bron bij of haalt liveaux iets anders op, werk hem dan daar bij.
 
 **Afbeeldingen van Wikipedia** komen alleen van Wikimedia Commons, en alleen als maker en licentie bekend zijn;
 die staan op de titelpagina. Posters die Wikipedia onder *fair use* toont, slaat liveaux over.

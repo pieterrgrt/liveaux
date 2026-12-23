@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Sources — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Sources</h1>
+  <p class="page-meta">Where details about films, series, books, albums, podcasts and games come from</p>
+</header>
+
+<dl class="facts">
+  {% for source in sources %}
+  <div>
+    <dt><a href="{{ source.url }}" rel="noopener noreferrer">{{ source.name }}</a></dt>
+    <dd>{{ source.use }}<br>
+      <span class="muted">Licence:</span> {% for before, licence in source.licences %}{{ before }}<a href="{{ licence.1 }}" rel="noopener noreferrer">{{ licence.0 }}</a>{% if not forloop.last %}; {% endif %}{% endfor %}{{ source.note }} ·
+      <a href="{{ source.terms }}" rel="noopener noreferrer" aria-label="Terms of {{ source.name }}">Terms</a></dd>
+  </div>
+  {% endfor %}
+</dl>
+<p>Titles that people add by hand don't come from a source. Events in the agenda don't come from these sources either.</p>
+
+<h2 id="rights">Rights holders</h2>
+<p>If a picture or text on liveaux is yours and you want it removed, email <a href="mailto:{{ contact_email }}?subject=Rights">{{ contact_email }}</a> with a link to the page or the name of the title. A cover that is taken down isn't fetched again. Browsers that already loaded it can keep showing it for up to 30 days.</p>
+{% endblock %}

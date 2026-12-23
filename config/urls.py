@@ -16,11 +16,8 @@ urlpatterns = [
     path("", include("library.urls")),
     path("", include("social.urls")),
     path("me/", include("accounts.urls")),
-    path(
-        "privacy/",
-        TemplateView.as_view(template_name="privacy.html", extra_context={"contact_email": settings.CONTACT_EMAIL}),
-        name="privacy",
-    ),
+    path("privacy/", views.privacy, name="privacy"),
+    path("sources/", views.sources, name="sources"),
     path("contact/", contact, name="contact"),
     path(
         "terms/",

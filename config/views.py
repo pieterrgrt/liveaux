@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.db.models import Q
 from django.shortcuts import render
 from django.utils import timezone
@@ -8,6 +9,7 @@ from events.models import Event
 from library import services
 from library import views as library_views
 from library.models import Status
+from library.sources import used_sources
 
 
 def _week():
@@ -85,3 +87,12 @@ def aux(request):
     if request.user.is_authenticated:
         return library_views.index(request)
     return render(request, "aux.html")
+
+
+def privacy(request):
+    return render(request, "privacy.html", {"contact_email": settings.CONTACT_EMAIL, "sources": used_sources()})
+
+
+def sources(request):
+    """Where details in the library come from, under which licence, and where rights holders can write to."""
+    return render(request, "sources.html", {"contact_email": settings.CONTACT_EMAIL, "sources": used_sources()})

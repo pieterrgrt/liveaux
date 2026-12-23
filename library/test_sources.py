@@ -1,5 +1,6 @@
 """Every source with its HTTP answers mocked: search, details, and the scores under Elsewhere."""
 
+import html
 import importlib
 from datetime import date, timedelta
 from unittest import mock
@@ -15,7 +16,7 @@ from accounts.models import User
 from social.models import Comment, Review
 
 from . import providers, ratings, services
-from .models import Entry, ExternalRating, Item, MediaType, Play, Source, Status
+from .models import Entry, ExternalRating, Item, ListItem, MediaList, MediaType, Play, Source, Status
 
 
 class FakeWeb:
@@ -288,8 +289,7 @@ class WikidataTests(SourceTestCase):
         self.assertEqual(data["runtime"], 123)
         self.assertEqual(data["genres"], ["Drama"])
         self.assertEqual(data["original_title"], "")
-        self.assertIn("Wim Wenders", data["description"])
-        self.assertIn("From Wikipedia (CC BY-SA 4.0)", data["description"])
+        self.assertEqual(data["description"], "Perfect Days is a 2023 drama film directed by Wim Wenders.")
         self.assertEqual(data["url"], "https://en.wikipedia.org/wiki/Perfect_Days")
         self.assertEqual(
             data["cover_credit"],
@@ -809,8 +809,75 @@ class WikimediaRetryTests(SourceTestCase):
         self.assertEqual(len(web.calls), 1)
 
 
+class WikipediaCreditTests(TestCase):
+    ARTICLE = 'href="https://en.wikipedia.org/wiki/Film"'
+    LICENCE = 'href="https://creativecommons.org/licenses/by-sa/4.0/"'
+
+    def setUp(self):
+        self.user = User.objects.create_user("ada@example.com", "pw")
+
+    def item(self, **fields):
+        fields = {"source": Source.WIKIDATA, "source_id": "Q1", "url": "https://en.wikipedia.org/wiki/Film"} | fields
+        return Item.objects.create(media_type=MediaType.MOVIE, title="Film", **fields)
+
+    def feed(self, item):
+        media_list = MediaList.objects.create(user=self.user, name="Films", is_public=True)
+        ListItem.objects.create(media_list=media_list, item=item)
+        return html.unescape(self.client.get(reverse("library:list_feed", args=[media_list.pk])).content.decode())
+
+    def test_shown_whole_next_to_a_long_text(self):
+        item = self.item(description="word " * 500)
+        feed = self.feed(item)
+        self.client.force_login(self.user)
+        page = self.client.get(item.get_absolute_url()).content.decode()
+        for text in (page, feed):
+            self.assertIn(self.ARTICLE, text)
+            self.assertIn(self.LICENCE, text)
+            self.assertIn("shortened", text)
+        self.assertIn('href="https://www.wikidata.org/wiki/Q1"', page)
+
+    def test_only_for_text_from_wikipedia(self):
+        for item in (self.item(), self.item(source=Source.TVMAZE, description="Text", url="https://www.tvmaze.com/shows/1")):
+            self.assertEqual(item.wikipedia_credit, "")
+            self.assertNotIn(self.LICENCE, self.feed(item))
+
+    def test_feed_escapes_the_text(self):
+        self.assertIn("a &lt;b&gt; c", self.feed(self.item(description="a <b> c")))
+
+    def test_migration_takes_the_old_credit_out(self):
+        migration = importlib.import_module("library.migrations.0004_wikipedia_credit")
+        old = self.item(description="One.\n\nTwo.\n\nFrom Wikipedia (CC BY-SA 4.0).")
+        by_hand = self.item(source=Source.MANUAL, source_id="", description="Mine. From Wikipedia (CC BY-SA 4.0).")
+        migration.take_credit_out(apps, None)
+        old.refresh_from_db()
+        by_hand.refresh_from_db()
+        self.assertEqual(old.description, "One.\n\nTwo.")
+        self.assertEqual(by_hand.description, "Mine. From Wikipedia (CC BY-SA 4.0).")
+
+
+class SourcesPageTests(TestCase):
+    def test_open_to_everyone_with_licences_and_address(self):
+        response = self.client.get("/sources/")
+        for text in ("TVmaze", "Wikipedia", "Wikimedia Commons", "Wikidata", "MusicBrainz", "Cover Art Archive", "Open Library", "Apple Podcasts",
+                     "licenses/by-sa/4.0/", "licenses/by-nc-sa/3.0/", "publicdomain/zero/1.0/", "mailto:privacy@liveaux.eu"):
+            self.assertContains(response, text)
+        self.assertContains(self.client.get("/"), 'href="/sources/"')
+
+    def test_tmdb_and_igdb_only_with_a_key(self):
+        for url in ("/sources/", "/privacy/"):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertContains(response, "TVmaze")
+                self.assertNotContains(response, "TMDB")
+                self.assertNotContains(response, "IGDB")
+                with override_settings(TMDB_API_KEY="k", IGDB_CLIENT_ID="i", IGDB_CLIENT_SECRET="s"):
+                    response = self.client.get(url)
+                self.assertContains(response, "TMDB")
+                self.assertContains(response, "IGDB")
+
+
 class WikipediaLeadTests(TestCase):
-    def test_lead_is_short_enough_for_the_credit(self):
+    def test_lead_is_short(self):
         long = "\n".join(["word " * 60, "more " * 60, "even " * 60])
         self.assertEqual(providers._lead(long).split(), ["word"] * 60)
         self.assertEqual(providers._lead("One.\nTwo."), "One.\n\nTwo.")
