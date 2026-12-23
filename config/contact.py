@@ -20,10 +20,17 @@ PER_HOUR = 20  # everyone together, per web process
 MESSAGE_MAX = 5000
 
 
+class MessageField(forms.CharField):
+    """A browser counts a line break as one character but sends two."""
+
+    def to_python(self, value):
+        return super().to_python(value.replace("\r\n", "\n") if isinstance(value, str) else value)
+
+
 class ContactForm(forms.Form):
     name = forms.CharField(max_length=100, required=False, widget=forms.TextInput(attrs={"autocomplete": "name"}))
     email = forms.EmailField(label="Email", max_length=254)
-    message = forms.CharField(max_length=MESSAGE_MAX, widget=forms.Textarea(attrs={"rows": 8}))
+    message = MessageField(max_length=MESSAGE_MAX, widget=forms.Textarea(attrs={"rows": 8}))
     website = forms.CharField(required=False)  # hidden: only bots fill it in
 
     def shown_fields(self):

@@ -142,6 +142,10 @@ class ContactFormTests(TestCase):
         self.assertIn("Hello <b>there</b>", message.body)
         self.assertNotIn("x@example.com", str(message.message().items()))
 
+    def test_line_breaks_count_once(self):
+        text = "\r\n".join(["x" * 49] * 100)  # 4999 characters in the browser
+        self.assertEqual(self.client.post(self.url, self.DATA | {"message": text}).status_code, 302)
+
     def test_invalid_or_bot_sends_nothing(self):
         for wrong in ({"email": "no"}, {"email": "a,x@example.com"}, {"email": "a@example.com\nBcc: b@example.com"}, {"message": " "}, {"message": "x" * 5001}):
             self.assertEqual(self.client.post(self.url, self.DATA | wrong).status_code, 400, wrong)
