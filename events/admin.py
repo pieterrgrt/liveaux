@@ -149,7 +149,7 @@ class EventSubmissionAdmin(admin.ModelAdmin):
                     request, f"{submission}: write a review note first. The submitter has to hear why.", messages.ERROR
                 )
                 continue
-            if ground == EventSubmission.Ground.ILLEGAL and not re.search(r"§|\bart", submission.review_note, re.I):
+            if ground == EventSubmission.Ground.ILLEGAL and not re.search(r"§|\bart(icle\b|\.)?\s*\d", submission.review_note, re.I):
                 self.message_user(
                     request, f"{submission}: name the law it breaks in the review note, e.g. § 185 StGB.", messages.ERROR
                 )
