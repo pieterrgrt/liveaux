@@ -128,7 +128,7 @@ def merge(old, new):
     for user in get_user_model().objects.filter(
         Q(library_entries__item=old) | Q(plays__item=old) | Q(copies__item=old) | Q(media_lists__list_items__item=old)
     ).distinct():
-        move(user, old, new)
+        _move_records(user, old, new)
     Comment.objects.filter(item=old).update(item=new)
     for review in Review.objects.filter(item=old):
         existing = Review.objects.filter(user=review.user_id, item=new).first()
@@ -147,6 +147,12 @@ def merge(old, new):
 @transaction.atomic
 def move(user, old, new):
     """Move what one person has on `old` to `new`. `old` goes when nobody else has anything on it."""
+    _move_records(user, old, new)
+    if not old.entries.exists() and not old.plays.exists():
+        old.delete()
+
+
+def _move_records(user, old, new):
     old_entry = Entry.objects.filter(user=user, item=old).first()
     if old_entry:
         entry = Entry.objects.filter(user=user, item=new).first()
@@ -175,8 +181,6 @@ def move(user, old, new):
         else:
             li.item = new
             li.save()
-    if not old.entries.exists() and not old.plays.exists():
-        old.delete()
 
 
 def track(user, item, status=Status.PLANNING):
