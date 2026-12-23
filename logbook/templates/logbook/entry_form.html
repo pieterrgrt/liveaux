@@ -36,9 +36,6 @@
 </form>
 
 {% if entry %}
-<form method="post" action="{% url 'logbook:delete' entry.pk %}" class="danger-zone">
-  {% csrf_token %}
-  <button type="submit" class="link-button danger">Remove from my log</button>
-</form>
+<p class="danger-zone"><a class="link-button danger" href="{% url 'logbook:delete' entry.pk %}">Remove from my log</a></p>
 {% endif %}
 {% endblock %}
