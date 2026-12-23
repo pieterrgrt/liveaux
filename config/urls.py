@@ -4,6 +4,7 @@ from django.urls import include, path
 from django.views.generic import TemplateView
 
 from . import views
+from .contact import contact
 
 urlpatterns = [
     path("", views.home, name="home"),
@@ -20,6 +21,7 @@ urlpatterns = [
         TemplateView.as_view(template_name="privacy.html", extra_context={"contact_email": settings.CONTACT_EMAIL}),
         name="privacy",
     ),
+    path("contact/", contact, name="contact"),
     path(
         "terms/",
         TemplateView.as_view(

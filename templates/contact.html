@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Contact — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Contact</h1>
+  <p class="page-meta">Email: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a></p>
+</header>
+
+<form class="form" method="post">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="form-errors">{{ form.non_field_errors }}</div>{% endif %}
+  {% for field in form.shown_fields %}{% include "_form_field.html" %}{% endfor %}
+  <div hidden><label for="{{ form.website.id_for_label }}">Leave this empty</label>{{ form.website }}</div>
+  <div class="form-actions"><button type="submit" class="button">Send</button></div>
+</form>
+<p class="help">We only use your details to answer you. See <a href="{% url 'privacy' %}">Privacy</a>.</p>
+{% endblock %}
