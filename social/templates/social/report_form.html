@@ -7,12 +7,15 @@
 <a class="back" href="{{ page_of.get_absolute_url }}">Back</a>
 <header class="page-head">
   <h1>Something wrong?</h1>
-  <p class="page-meta">Report {% if kind == "event" %}an{% else %}a{% endif %} {{ kind }}</p>
-  <p class="page-meta">Someone at liveaux reads every report. If it's illegal or breaks the <a href="{% url 'terms' %}">terms of use</a>, we hide it.</p>
+  <p class="page-meta">Report {% if kind == "event" or kind == "artist" or kind == "promoter" %}an{% else %}a{% endif %} {% if kind == "promoter" %}organiser{% else %}{{ kind }}{% endif %}</p>
+  <p class="page-meta">Someone at liveaux reads every report. If it's illegal or breaks the <a href="{% url 'terms' %}">terms of use</a>, we hide or remove it.</p>
 </header>
 
 <blockquote class="report-quote">
-  {% if kind == "event" %}<p>{{ content.title }}, {{ content.venue.name }}</p>{% else %}
+  {% if kind == "event" %}<p>{{ content.title }}, {{ content.venue.name }}</p>
+  {% elif kind == "profile" %}<p>{{ content.public_name }}: name, reviews, log and library</p>
+  {% elif kind == "list" %}<p class="review-meta">{{ content.user.public_name }}</p><p>{{ content.name }}</p>{{ content.description|truncatewords:60|linebreaks }}
+  {% elif kind == "venue" or kind == "promoter" or kind == "artist" %}<p>{{ content.name }}</p>{% else %}
   <p class="review-meta">{{ content.user.public_name }}</p>
   {{ content.body|truncatewords:60|linebreaks }}{% endif %}
 </blockquote>

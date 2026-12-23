@@ -92,6 +92,17 @@ class EventAdmin(admin.ModelAdmin):
     actions = [hide_selected, show_selected]
     action_form = DecisionActionForm
 
+    # Someone else's event, or one people wrote about, is hidden so they hear why (DSA art. 17), not deleted.
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.holds_others_words(request.user):
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)  # the bulk action doesn't ask per event
+        return actions
+
 
 def _notify(submission, subject, body):
     send_mail(subject, body, None, [submission.submitted_by.email], fail_silently=True)

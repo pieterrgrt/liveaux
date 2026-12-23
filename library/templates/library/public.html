@@ -7,7 +7,8 @@
   <h1>{{ owner.public_name }}</h1>
   <p class="page-meta">Library</p>
   {% if owner.log_is_public %}<p class="page-meta"><a href="{% url 'logbook:public' owner.pk %}">Events {{ owner.public_name }} went to</a></p>{% endif %}
-  <p class="page-meta"><a href="{% url 'social:person' owner.pk %}">Reviews by {{ owner.public_name }}</a> {% include "social/_share.html" with title=owner.public_name|add:"'s library" %}</p>
+  <p class="page-meta"><a href="{% url 'social:person' owner.pk %}">Reviews by {{ owner.public_name }}</a> {% include "social/_share.html" with title=owner.public_name|add:"'s library" %}
+  {% if owner != user %}{% include "social/_report_link.html" with kind="profile" pk=owner.pk %}{% endif %}</p>
 </header>
 
 {% include "events/_chips.html" with chips=type_chips label="Kind" %}

@@ -28,6 +28,7 @@
       {% include "events/_follow_button.html" %}
       {% if page.website %}<a class="button button-ghost" href="{{ page.website }}" rel="noopener">Website</a>{% endif %}
       {% if is_member %}<a class="link-button" href="{{ page.get_manage_url }}">Manage this page</a>{% endif %}
+      {% include "social/_report_link.html" with kind=page.kind pk=page.pk mine=is_member %}
     </div>
 
     {% if page.description %}<div class="description">{{ page.description|linebreaks }}</div>{% endif %}
