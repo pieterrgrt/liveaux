@@ -738,3 +738,94 @@ class YearTests(TestCase):
         self.assertContains(response, "A liveaux fan")
         self.assertIsNone(response.context["home_count"])
         self.assertNotContains(response, "at home")
+
+
+class LogFilterTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("filter@example.com", "pw", display_name="Filter")
+        cls.cat_music = music()
+        cls.cat_other = Category.objects.exclude(pk=cls.cat_music.pk).first()
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+        self.url = reverse("logbook:mine")
+
+    def free(self, title, day, city="Berlin", category=None, rating=None, note=""):
+        return LogEntry.objects.create(
+            user=self.fan, title=title, date=day, city_name=city, category=category, rating=rating, note=note
+        )
+
+    def titles(self, response):
+        return [e.display_title for e in response.context["entries"]]
+
+    def seed(self):
+        self.free("A", datetime(2020, 1, 5).date(), "Berlin", self.cat_music, 8)
+        self.free("B", datetime(2021, 2, 6).date(), "Paris", self.cat_other, 5)
+        self.free("C", datetime(2021, 3, 7).date(), "Berlin", self.cat_music, 3, note="loud")
+
+    def test_filters(self):
+        self.seed()
+        self.assertEqual(self.titles(self.client.get(self.url, {"soort": self.cat_music.slug})), ["C", "A"])
+        self.assertEqual(self.titles(self.client.get(self.url, {"stad": "PARIS"})), ["B"])
+        self.assertEqual(self.titles(self.client.get(self.url, {"jaar": "2021"})), ["C", "B"])
+        self.assertEqual(self.titles(self.client.get(self.url, {"vanaf": "5"})), ["B", "A"])
+        self.assertEqual(self.titles(self.client.get(self.url, {"stad": "berlin", "jaar": "2021", "q": "loud"})), ["C"])
+
+    def test_chips_keep_search(self):
+        self.seed()
+        response = self.client.get(self.url, {"q": "o"})
+        self.assertTrue(response.context["category_chips"])
+        self.assertTrue(response.context["city_chips"])
+        self.assertTrue(all("q=o" in c["url"] for c in response.context["category_chips"]))
+        self.assertContains(self.client.get(self.url, {"stad": "Paris"}), "Clear filters")
+
+    def test_no_chips_with_one_value(self):
+        self.free("A", datetime(2020, 1, 5).date(), "Berlin", self.cat_music)
+        response = self.client.get(self.url)
+        self.assertFalse(response.context["category_chips"])
+        self.assertFalse(response.context["city_chips"])
+
+    def test_sort(self):
+        self.seed()
+        self.assertEqual(self.titles(self.client.get(self.url)), ["C", "B", "A"])
+        self.assertEqual(self.titles(self.client.get(self.url, {"volgorde": "oud"})), ["A", "B", "C"])
+
+    def test_paging(self):
+        for i in range(101):
+            self.free(f"E{i}", datetime(2020, 1, 1).date() + timedelta(days=i))
+        response = self.client.get(self.url)
+        self.assertEqual(len(response.context["entries"]), 100)
+        self.assertEqual(response.context["total"], 101)
+        self.assertContains(response, "Next")
+        response = self.client.get(self.url, {"pagina": "2"})
+        self.assertEqual(len(response.context["entries"]), 1)
+        self.assertEqual(len(self.client.get(self.url, {"pagina": "99"}).context["entries"]), 1)
+        self.assertEqual(len(self.client.get(self.url, {"pagina": "abc"}).context["entries"]), 100)
+
+    def test_on_this_day(self):
+        today = timezone.localdate()
+        self.free("Last year", today.replace(year=today.year - 1) if (today.month, today.day) != (2, 29) else datetime(2023, 2, 28).date())
+        if (today.month, today.day) != (2, 29):
+            response = self.client.get(self.url)
+            self.assertEqual([e.display_title for e in response.context["on_this_day"]], ["Last year"])
+            self.assertContains(response, "On this day")
+            self.assertNotIn("on_this_day", self.client.get(self.url, {"q": "last"}).context)
+        LogEntry.objects.all().delete()
+        self.free("Other day", today - timedelta(days=3) - timedelta(days=366))
+        self.assertFalse(self.client.get(self.url).context["on_this_day"])
+        self.assertNotContains(self.client.get(self.url), "On this day")
+
+    def test_public_log_ignores_filters(self):
+        self.seed()
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]), {"stad": "Paris", "volgorde": "oud", "q": "zzz"})
+        self.assertEqual(self.titles(response), ["C", "B", "A"])
+        self.assertNotIn("on_this_day", response.context)
+
+    def test_invalid_values(self):
+        self.seed()
+        response = self.client.get(self.url, {"jaar": "abc", "vanaf": "99", "soort": "nope", "stad": "Atlantis"})
+        self.assertEqual(self.titles(response), ["C", "B", "A"])
