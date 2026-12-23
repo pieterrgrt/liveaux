@@ -61,6 +61,18 @@ class SignupTests(TestCase):
         self.assertTrue(admin.is_staff)
         self.assertEqual(admin.get_username(), "admin@example.com")
 
+    def test_accounts_from_before_the_terms_are_asked(self):
+        user = User.objects.create_user("early@example.com", "pw")
+        self.client.force_login(user)
+        page = reverse("accounts:settings")
+        self.assertContains(self.client.get(page), "Your account is from before them")
+        self.assertEqual(self.client.get(reverse("accounts:agree_terms")).status_code, 405)
+        self.client.post(reverse("accounts:agree_terms"))
+        user.refresh_from_db()
+        self.assertEqual(user.terms_version, settings.TERMS_VERSION)
+        self.assertIsNotNone(user.terms_accepted_at)
+        self.assertNotContains(self.client.get(page), "Your account is from before them")
+
 
 class SettingsTests(TestCase):
     def test_change_display_name(self):

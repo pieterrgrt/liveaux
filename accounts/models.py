@@ -1,7 +1,9 @@
 import secrets
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.utils import timezone
 
 
 class UserManager(BaseUserManager):
@@ -49,7 +51,7 @@ class User(AbstractUser):
     # A secret for the calendar feed, media server webhooks and the API. Made on first use.
     api_token = models.CharField(max_length=64, blank=True, db_index=True, editable=False)
 
-    # Which terms of use this person agreed to when signing up, and when. Empty for accounts from before the terms.
+    # Which terms of use this person agreed to, and when. Accounts from before the terms are asked on every page.
     terms_version = models.DateField(null=True, blank=True, editable=False)
     terms_accepted_at = models.DateTimeField(null=True, blank=True, editable=False)
 
@@ -57,6 +59,11 @@ class User(AbstractUser):
     REQUIRED_FIELDS = []
 
     objects = UserManager()
+
+    def agree_to_terms(self):
+        self.terms_version = settings.TERMS_VERSION
+        self.terms_accepted_at = timezone.now()
+        self.save(update_fields=["terms_version", "terms_accepted_at"])
 
     def __str__(self):
         return self.display_name or self.email

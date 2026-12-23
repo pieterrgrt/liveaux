@@ -163,14 +163,14 @@ a {
   text-decoration: none;
 }
 
-:is(.description, .facts, .help, .empty, .page-meta, .narrow > p, .narrow > ul) a {
+:is(.description, .facts, .help, .empty, .page-meta, .field label, .terms-notice, .narrow > p, .narrow > ul) a {
   text-decoration: underline;
   text-decoration-color: var(--light);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.25em;
 }
 
-:is(.description, .facts, .help, .empty, .page-meta, .narrow > p, .narrow > ul) a:hover {
+:is(.description, .facts, .help, .empty, .page-meta, .field label, .terms-notice, .narrow > p, .narrow > ul) a:hover {
   text-decoration-thickness: 2px;
 }
 
@@ -1209,6 +1209,28 @@ main > .actions {
 .message-error {
   background: var(--danger);
   color: var(--danger-ink);
+}
+
+/* For accounts from before the terms of use */
+
+.terms-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin: 16px 0 0;
+  padding: 14px 18px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+}
+
+.terms-notice p {
+  margin: 0;
+}
+
+.evening-page .terms-notice {
+  margin: var(--header-h) var(--gutter) 16px;
 }
 
 /* Footer */

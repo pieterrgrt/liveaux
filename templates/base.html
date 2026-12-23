@@ -52,6 +52,13 @@
         {% for message in messages %}<li class="message message-{{ message.tags }}">{{ message }}</li>{% endfor %}
       </ul>
     {% endif %}
+    {% if user.is_authenticated and not user.terms_version %}
+      <form class="terms-notice" method="post" action="{% url 'accounts:agree_terms' %}">
+        {% csrf_token %}
+        <p>liveaux has <a href="{% url 'terms' %}">terms of use</a> now. Your account is from before them.</p>
+        <button type="submit" class="button">I'm 16 or older and I agree</button>
+      </form>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 

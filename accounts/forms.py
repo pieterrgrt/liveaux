@@ -3,7 +3,6 @@ from allauth.account.forms import SignupForm as AllauthSignupForm
 from django import forms
 from django.conf import settings
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import User
@@ -47,9 +46,7 @@ class SignupForm(AllauthSignupForm):
     def save(self, request):
         user = super().save(request)
         if user:  # None when the address already has an account; allauth then emails its owner
-            user.terms_version = settings.TERMS_VERSION
-            user.terms_accepted_at = timezone.now()
-            user.save(update_fields=["terms_version", "terms_accepted_at"])
+            user.agree_to_terms()
         return user
 
 
