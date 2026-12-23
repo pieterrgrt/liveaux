@@ -900,6 +900,7 @@ a.chip:hover {
 .ranking .muted {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ranking a {
