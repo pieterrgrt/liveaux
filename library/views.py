@@ -143,11 +143,11 @@ def search(request):
         )
     }
     mine = set(request.user.library_entries.filter(item__in=known.values()).values_list("item_id", flat=True))
+    results = with_covers(results)
     for r in results:
         item = known.get((r["source"], r["source_id"]))
         r["item"] = item
         r["in_library"] = item is not None and item.pk in mine
-        r["cover"] = proxied_cover(r["cover_url"])
         r["source_label"] = Source(r["source"]).label
     return render(
         request,
@@ -357,7 +357,7 @@ def play_delete(request, pk):
 def refresh(request, pk):
     item = _visible_item(request, pk)
     try:
-        services.refresh_item(item)
+        item = services.refresh_item(item)
         ratings.refresh(item, force=True)
         messages.success(request, "Details are up to date.")
     except providers.ProviderError:
@@ -378,7 +378,7 @@ def link(request, pk):
         except providers.ProviderError:
             messages.error(request, "Couldn't get the details just now.")
             return redirect("library:link", pk=item.pk)
-        _move(request.user, item, target)
+        services.move(request.user, item, target)
         messages.success(request, f"Linked to {target.title}.")
         return redirect(target)
     query = request.GET.get("q", item.title)
@@ -388,48 +388,14 @@ def link(request, pk):
             results = providers.search(item.media_type, query)
         except providers.ProviderError:
             error = "The source didn't answer. Try again in a moment."
+    results = with_covers(results)
     for r in results:
-        r["cover"] = proxied_cover(r["cover_url"])
         r["source_label"] = Source(r["source"]).label
     return render(
         request,
         "library/link.html",
         {"item": item, "results": results, "query": query, "error": error, "source": source},
     )
-
-
-@transaction.atomic
-def _move(user, old, new):
-    old_entry = Entry.objects.filter(user=user, item=old).first()
-    if old_entry:
-        entry = Entry.objects.filter(user=user, item=new).first()
-        if entry is None:
-            old_entry.item = new
-            old_entry.save()
-        else:
-            entry.score = entry.score or old_entry.score
-            entry.notes = "\n\n".join(n for n in (entry.notes, old_entry.notes) if n)
-            entry.progress = max(entry.progress, old_entry.progress)
-            entry.started_on = entry.started_on or old_entry.started_on
-            entry.finished_on = entry.finished_on or old_entry.finished_on
-            if entry.status == Status.PLANNING:
-                entry.status = old_entry.status
-            entry.save()
-            old_entry.delete()
-    for play in Play.objects.filter(user=user, item=old).select_related("episode"):
-        if play.episode:
-            play.episode = new.episodes.filter(season=play.episode.season, number=play.episode.number).first()
-        play.item = new
-        play.save()
-    Copy.objects.filter(user=user, item=old).update(item=new)
-    for li in ListItem.objects.filter(media_list__user=user, item=old):
-        if ListItem.objects.filter(media_list=li.media_list, item=new).exists():
-            li.delete()
-        else:
-            li.item = new
-            li.save()
-    if not old.entries.exists() and not old.plays.exists():
-        old.delete()
 
 
 # Covers
@@ -443,13 +409,32 @@ def _image(body, content_type):
 
 def cover(request, pk):
     item = get_object_or_404(Item, pk=pk)
-    if item.is_manual:
+    if item.is_manual or item.cover_blocked:
         raise Http404
     if not item.cover:
         services.store_cover(item)
     if not item.cover:
         raise Http404
     return _image(bytes(item.cover), item.cover_type)
+
+
+def with_covers(results):
+    """Search results with the liveaux address of their cover, except for covers that were taken down."""
+    results = list(results)
+    blocked = set(
+        Item.objects.filter(cover_blocked=True, source_id__in=[r["source_id"] for r in results]).values_list(
+            "source", "media_type", "source_id"
+        )
+    )
+    return [
+        dict(
+            r,
+            cover=""
+            if (r["source"], r["media_type"], r["source_id"]) in blocked
+            else proxied_cover(r["cover_url"]),
+        )
+        for r in results
+    ]
 
 
 def proxied_cover(url):
@@ -573,7 +558,7 @@ def discover(request):
                 except providers.ProviderError:
                     results = []
                 cache.set(key, results, 60 * 60 * 24)
-            results = [dict(r, cover=proxied_cover(r["cover_url"])) for r in results if (r["media_type"], r["source_id"]) not in known]
+            results = with_covers(r for r in results if (r["media_type"], r["source_id"]) not in known)
             if results:
                 rows.append({"title": f"Because you liked {entry.item.title}", "results": results[:8]})
 

@@ -11,10 +11,16 @@ class EpisodeInline(admin.TabularInline):
 @admin.register(Item)
 class ItemAdmin(admin.ModelAdmin):
     list_display = ["title", "media_type", "year", "source", "creator"]
-    list_filter = ["media_type", "source"]
+    list_filter = ["media_type", "source", "cover_blocked"]
+    actions = ["take_down_cover"]
     search_fields = ["title", "original_title", "creator", "source_id"]
     readonly_fields = ["created_at", "refreshed_at"]
     inlines = [EpisodeInline]
+
+    @admin.action(description="Take the cover down (a rights holder asked)")
+    def take_down_cover(self, request, queryset):
+        count = queryset.update(cover_blocked=True, cover=None, cover_type="")
+        self.message_user(request, f"Took down {count} cover(s). They won't be fetched again.")
 
 
 @admin.register(Entry)

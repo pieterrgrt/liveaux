@@ -19,7 +19,13 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, all=False, no_ratings=False, ratings_limit=300, **options):
-        items = Item.objects.exclude(source=Source.MANUAL)
+        for item in Item.objects.filter(source=Source.ANILIST):
+            try:
+                services.replace_anilist(item)
+            except providers.ProviderError as error:  # it keeps its title and what people logged; again tomorrow
+                self.stderr.write(f"{item}: {error}")
+
+        items = Item.objects.exclude(source__in=[Source.MANUAL, Source.ANILIST])
         if not all:
             today = timezone.localdate()
             followed = Q(entries__status__in=[Status.PLANNING, Status.IN_PROGRESS, Status.PAUSED])
@@ -28,7 +34,9 @@ class Command(BaseCommand):
             )
             upcoming = Q(release_date__gte=today - timedelta(days=7)) | Q(release_date__isnull=True)
             stale = Q(refreshed_at__isnull=True) | Q(refreshed_at__lt=timezone.now() - timedelta(hours=20))
-            items = items.filter(followed & (running | upcoming) & stale)
+            # Titles from Wikidata whose cover was cleared because it might not be free (migration 0003).
+            cleared = Q(source=Source.WIKIDATA, refreshed_at__isnull=True)
+            items = items.filter(followed & (running | upcoming) & stale | cleared)
         refreshed = failed = 0
         for item in items.distinct():
             try:
