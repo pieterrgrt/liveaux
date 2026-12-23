@@ -3,12 +3,13 @@
 import logging
 from datetime import datetime, time, timedelta
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import providers
-from .models import Entry, Episode, Item, MediaType, Play, Source, Status
+from . import providers, ratings
+from .models import Copy, Entry, Episode, Item, ListItem, MediaType, Play, Source, Status
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ ITEM_FIELDS = (
     "status_text",
     "url",
     "cover_url",
+    "cover_credit",
 )
 
 
@@ -71,6 +73,8 @@ def refresh_item(item):
     """Fetch the latest details again, e.g. new episodes of a running series. Raises ProviderError."""
     if item.is_manual:
         return item
+    if item.source == Source.ANILIST:
+        return replace_anilist(item)
     data = providers.fetch(item.source, item.media_type, item.source_id)
     old_cover = item.cover_url
     _apply(item, data)
@@ -85,7 +89,7 @@ def refresh_item(item):
 
 def store_cover(item):
     """Keep a copy of the cover, so it's served by liveaux. Failing is fine: the item works without one."""
-    if item.cover or not item.cover_url:
+    if item.cover or not item.cover_url or item.cover_blocked:
         return
     try:
         item.cover, item.cover_type = providers.fetch_cover(item.cover_url)
@@ -93,6 +97,86 @@ def store_cover(item):
         log.info("No cover for %s: %s", item, error)
         return
     item.save(update_fields=["cover", "cover_type"])
+
+
+def replace_anilist(item):
+    """AniList's terms don't allow trackers, so its titles move to Wikidata, which knows AniList's ids. Without
+    a match the item stays as if added by hand. What people logged stays either way. Returns the item that's
+    left. Raises ProviderError."""
+    qid = ratings.wikidata_id(item)
+    if not qid:
+        item.source, item.source_id, item.url = Source.MANUAL, "", ""
+        item.save()
+        return item
+    target = Item.objects.filter(source=Source.WIKIDATA, media_type=item.media_type, source_id=qid).first()
+    if target:
+        merge(item, target)
+        return target
+    data = providers.fetch(Source.WIKIDATA, item.media_type, qid)
+    item.source, item.source_id = Source.WIKIDATA, qid
+    _apply(item, data)
+    item.save()
+    store_cover(item)
+    return item
+
+
+@transaction.atomic
+def merge(old, new):
+    """Move everything everyone has on `old` to `new`, and delete `old`."""
+    from social.models import Comment, Review
+
+    for user in get_user_model().objects.filter(
+        Q(library_entries__item=old) | Q(plays__item=old) | Q(copies__item=old) | Q(media_lists__list_items__item=old)
+    ).distinct():
+        move(user, old, new)
+    Comment.objects.filter(item=old).update(item=new)
+    for review in Review.objects.filter(item=old):
+        existing = Review.objects.filter(user=review.user_id, item=new).first()
+        if existing is None:
+            Review.objects.filter(pk=review.pk).update(item=new)
+            continue
+        # One review per person per title: keep both texts, and the replies.
+        existing.body = f"{existing.body}\n\n{review.body}"
+        existing.contains_spoilers |= review.contains_spoilers
+        existing.is_hidden |= review.is_hidden
+        existing.save()
+        review.comments.update(review=existing)
+    Item.objects.filter(pk=old.pk).delete()
+
+
+@transaction.atomic
+def move(user, old, new):
+    """Move what one person has on `old` to `new`. `old` goes when nobody else has anything on it."""
+    old_entry = Entry.objects.filter(user=user, item=old).first()
+    if old_entry:
+        entry = Entry.objects.filter(user=user, item=new).first()
+        if entry is None:
+            old_entry.item = new
+            old_entry.save()
+        else:
+            entry.score = entry.score or old_entry.score
+            entry.notes = "\n\n".join(n for n in (entry.notes, old_entry.notes) if n)
+            entry.progress = max(entry.progress, old_entry.progress)
+            entry.started_on = entry.started_on or old_entry.started_on
+            entry.finished_on = entry.finished_on or old_entry.finished_on
+            if entry.status == Status.PLANNING:
+                entry.status = old_entry.status
+            entry.save()
+            old_entry.delete()
+    for play in Play.objects.filter(user=user, item=old).select_related("episode"):
+        if play.episode:
+            play.episode = new.episodes.filter(season=play.episode.season, number=play.episode.number).first()
+        play.item = new
+        play.save()
+    Copy.objects.filter(user=user, item=old).update(item=new)
+    for li in ListItem.objects.filter(media_list__user=user, item=old):
+        if ListItem.objects.filter(media_list=li.media_list, item=new).exists():
+            li.delete()
+        else:
+            li.item = new
+            li.save()
+    if not old.entries.exists() and not old.plays.exists():
+        old.delete()
 
 
 def track(user, item, status=Status.PLANNING):
@@ -154,8 +238,8 @@ def _still_airing(item):
     if item.media_type not in (MediaType.TV, MediaType.ANIME):
         return False
     status = item.status_text.lower()
-    # TMDB: Returning Series, In Production. AniList: Releasing. TVmaze: Running, To Be Determined, In Development.
-    running = ("returning series", "in production", "releasing", "running", "to be determined", "in development")
+    # TMDB: Returning Series, In Production. TVmaze: Running, To Be Determined, In Development.
+    running = ("returning series", "in production", "running", "to be determined", "in development")
     return status in running or item.episodes.filter(
         Q(air_date__gt=timezone.localdate()) | Q(air_date__isnull=True)
     ).exists()

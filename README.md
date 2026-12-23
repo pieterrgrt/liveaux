@@ -96,13 +96,13 @@ Zoeken en toevoegen via `/library/search/`. De gegevens komen van:
 
 | Soort | Zonder sleutel | Met sleutel |
 |---|---|---|
-| Films | Wikidata + Wikipedia (titel, jaar, regisseur, genres, duur, samenvatting, poster) | TMDB (`TMDB_API_KEY`, v3-sleutel of v4-token) |
+| Films | Wikidata + Wikipedia (titel, jaar, regisseur, genres, duur, samenvatting, vrije afbeelding) | TMDB (`TMDB_API_KEY`, v3-sleutel of v4-token) |
 | Series (met seizoenen en afleveringen) | TVmaze (afleveringen met datum en duur, status, volgende aflevering) | TMDB |
-| Anime, manga | AniList | – |
+| Anime, manga | Wikidata + Wikipedia (jaar, studio of maker, afleveringen, vrije afbeelding) | – |
 | Boeken | Open Library (Engelse titel en cover als die er is) | – |
 | Albums | MusicBrainz | – |
 | Podcasts | Apple Podcasts-directory | – |
-| Games | Wikidata + Wikipedia (jaar, ontwikkelaar, genres, cover) | IGDB (`IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET`, Twitch-app) |
+| Games | Wikidata + Wikipedia (jaar, ontwikkelaar, genres, vrije afbeelding) | IGDB (`IGDB_CLIENT_ID` + `IGDB_CLIENT_SECRET`, Twitch-app) |
 | Comics, bordspellen | met de hand | – |
 
 Alles werkt dus zonder sleutels. Met een sleutel neemt TMDB of IGDB het over voor nieuwe zoekopdrachten;
@@ -115,6 +115,17 @@ Alle verzoeken gaan via de server (met een User-Agent met contactadres, korte ti
 uur voor zoekopdrachten), en covers worden door liveaux zelf opgeslagen en geserveerd: de browser
 van bezoekers praat nooit met die diensten.
 
+**Afbeeldingen van Wikipedia** komen alleen van Wikimedia Commons, en alleen als maker en licentie bekend zijn;
+die staan op de titelpagina. Posters die Wikipedia onder *fair use* toont, slaat liveaux over.
+
+**AniList** staat uit: de voorwaarden sluiten trackers uit. Titels die er nog vandaan kwamen, zet
+`refresh_library` om naar Wikidata. Kent Wikidata een titel niet, dan blijft die staan als met de hand
+toegevoegd. Wat mensen erbij bewaarden, blijft altijd.
+
+**Een rechthebbende vraagt een cover weg te halen:** kies de titel in de admin onder *Items* en voer
+*Take the cover down* uit. De cover verdwijnt en wordt niet meer opgehaald. Browsers die hem al hadden,
+kunnen hem nog 30 dagen uit hun eigen cache tonen.
+
 ### Elsewhere: scores van andere sites
 
 Op elke titelpagina staat onder de gegevens het blok **Elsewhere**: wat andere sites ervan vinden, met
@@ -123,8 +134,8 @@ gemiddelde cijfer van mensen op liveaux zelf.
 
 - **Wikidata** (CC0): de review-scores die daar staan (Rotten Tomatoes, Metacritic, IMDb, OpenCritic…),
   met aantal reviews en de datum van de meting. liveaux vindt de titel op Wikidata via de id bij de bron
-  (TMDB, TVmaze, AniList, Open Library, MusicBrainz, IGDB, Apple Podcasts).
-- **TVmaze**, **AniList** (score en op hoeveel lijsten), **Open Library** (cijfer en *want to read / reading /
+  (TMDB, TVmaze, Open Library, MusicBrainz, IGDB, Apple Podcasts).
+- **TVmaze**, **Open Library** (cijfer en *want to read / reading /
   read*), **MusicBrainz**, en met sleutel **TMDB** en **IGDB**.
 - Alleen officiële API's en open data. IMDb, Letterboxd, Rotten Tomatoes en Metacritic zelf worden nooit
   bezocht of gescrapet; er wordt alleen naar ze gelinkt.

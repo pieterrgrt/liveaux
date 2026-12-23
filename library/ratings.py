@@ -1,7 +1,7 @@
 """Elsewhere: what other sites say about an item, next to what people on liveaux think.
 
 Only official APIs and open data, each named and linked: Wikidata (CC0) for the review scores it records
-(Rotten Tomatoes, Metacritic, IMDb, OpenCritic…), and the APIs of TMDB, TVmaze, AniList, Open Library,
+(Rotten Tomatoes, Metacritic, IMDb, OpenCritic…), and the APIs of TMDB, TVmaze, Open Library,
 MusicBrainz and IGDB. No pages are scraped. Everything is fetched on the server, so visitors' browsers
 never talk to these sites.
 
@@ -33,6 +33,7 @@ WIKIDATA_ID_PROPERTY = {
     (Source.TMDB, MediaType.MOVIE): "P4947",
     (Source.TMDB, MediaType.TV): "P4983",
     (Source.TVMAZE, MediaType.TV): "P8600",
+    # AniList itself isn't asked anything any more; its ids lead to the same titles on Wikidata.
     (Source.ANILIST, MediaType.ANIME): "P8729",
     (Source.ANILIST, MediaType.MANGA): "P8731",
     (Source.OPENLIBRARY, MediaType.BOOK): "P648",
@@ -122,7 +123,6 @@ def _ids(item, entity):
     ids = {
         "tmdb": _first(entity, "P4947" if item.media_type == MediaType.MOVIE else "P4983"),
         "tvmaze": _first(entity, "P8600"),
-        "anilist": _first(entity, "P8731" if item.media_type == MediaType.MANGA else "P8729"),
         "openlibrary": next(
             (v for v in providers.wikidata_values(entity, "P648") if isinstance(v, str) and v.endswith("W")), ""
         )
@@ -134,7 +134,6 @@ def _ids(item, entity):
     own = {
         Source.TMDB: "tmdb",
         Source.TVMAZE: "tvmaze",
-        Source.ANILIST: "anilist",
         Source.OPENLIBRARY: "openlibrary",
         Source.MUSICBRAINZ: "musicbrainz",
         Source.IGDB: "igdb",
@@ -268,35 +267,6 @@ def from_tvmaze(item, tvmaze_id):
     ]
 
 
-def from_anilist(item, anilist_id):
-    if not anilist_id or item.media_type not in (MediaType.ANIME, MediaType.MANGA):
-        return []
-    data = providers._anilist(
-        "query ($id: Int) { Media(id: $id) { siteUrl averageScore meanScore popularity favourites } }",
-        {"id": int(anilist_id)},
-        timeout=TIMEOUT,
-    )
-    m = data.get("Media") or {}
-    score = m.get("averageScore") or m.get("meanScore")
-    if not score:
-        return []
-    return [
-        {
-            "key": "anilist",
-            "source": "AniList",
-            "label": "AniList",
-            "detail": "Average score" if m.get("averageScore") else "Mean score",
-            "value": float(score),
-            "scale": 100.0,
-            "display": f"{score}%",
-            "count": m.get("popularity"),
-            "count_label": "on lists" if m.get("popularity") else "",
-            "extra": {"favourites": m.get("favourites")} if m.get("favourites") else {},
-            "url": m.get("siteUrl") or "",
-        }
-    ]
-
-
 def from_openlibrary(item, work_id):
     if not work_id or item.media_type != MediaType.BOOK or not re.fullmatch(r"OL\d+W", work_id):
         return []
@@ -415,7 +385,6 @@ def collect(item):
         "wikidata": (from_wikidata, entity),
         "tmdb": (from_tmdb, ids["tmdb"]),
         "tvmaze": (from_tvmaze, ids["tvmaze"]),
-        "anilist": (from_anilist, ids["anilist"]),
         "openlibrary": (from_openlibrary, ids["openlibrary"]),
         "musicbrainz": (from_musicbrainz, ids["musicbrainz"]),
         "igdb": (from_igdb, ids["igdb"]),
@@ -436,7 +405,7 @@ def collect(item):
     return results
 
 
-ORDER = ["wikidata", "tmdb", "tvmaze", "anilist", "openlibrary", "musicbrainz", "igdb"]
+ORDER = ["wikidata", "tmdb", "tvmaze", "openlibrary", "musicbrainz", "igdb"]
 FIELDS = ("source", "label", "detail", "value", "scale", "display", "count", "count_label", "extra", "url", "as_of")
 
 

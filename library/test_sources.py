@@ -1,8 +1,10 @@
 """Every source with its HTTP answers mocked: search, details, and the scores under Elsewhere."""
 
+import importlib
 from datetime import date, timedelta
 from unittest import mock
 
+from django.apps import apps
 from django.core.cache import cache
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -10,9 +12,10 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
+from social.models import Comment, Review
 
 from . import providers, ratings, services
-from .models import Entry, ExternalRating, Item, MediaType, Source, Status
+from .models import Entry, ExternalRating, Item, MediaType, Play, Source, Status
 
 
 class FakeWeb:
@@ -222,7 +225,7 @@ WIKIPEDIA_PAGE = {
             {
                 "title": "Perfect Days",
                 "fullurl": "https://en.wikipedia.org/wiki/Perfect_Days",
-                "thumbnail": {"source": "https://upload.wikimedia.org/wikipedia/en/c/c9/Perfect_Days_poster.jpg?utm_source=x"},
+                "pageimage": "Perfect_Days_set.jpg",
                 "extract": "Perfect Days is a 2023 drama film directed by Wim Wenders.",
             }
         ]
@@ -230,19 +233,53 @@ WIKIPEDIA_PAGE = {
 }
 
 
+def commons_api(*free, **changes):
+    """Wikimedia Commons: knows the files in `free`; anything else is missing there."""
+    meta = {"Artist": '<a href="//x">Ada  Lens</a>', "LicenseShortName": "CC BY 4.0", "LicenseUrl": "https://creativecommons.org/licenses/by/4.0"}
+    meta = {k: {"value": v} for k, v in (meta | changes).items() if v is not None}
+
+    def answer(url, params):
+        pages = []
+        for title in params["titles"].split("|"):
+            name = title.removeprefix("File:")
+            if name not in free:
+                pages.append({"title": title, "missing": True})
+                continue
+            path = name.replace(" ", "_")
+            info = {
+                "thumburl": f"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/{path}/500px-{path}?utm_source=x",
+                "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{path}",
+                "extmetadata": meta,
+            }
+            pages.append({"title": title, "imageinfo": [info]})
+        return {"query": {"pages": pages}}
+
+    return answer
+
+
 class WikidataTests(SourceTestCase):
     def test_film_search(self):
-        web = self.web(("wikidata.org", wikidata_api({"Q117663112": WD_PERFECT_DAYS})), ("wikipedia.org", WIKIPEDIA_PAGE))
+        web = self.web(
+            ("wikidata.org", wikidata_api({"Q117663112": WD_PERFECT_DAYS})),
+            ("wikipedia.org", WIKIPEDIA_PAGE),
+            ("commons.wikimedia.org", commons_api("Perfect Days set.jpg")),
+        )
         [result] = providers.wikidata_search(MediaType.MOVIE, "perfect days")
         self.assertEqual(result["source"], Source.WIKIDATA)
         self.assertEqual((result["title"], result["year"], result["creator"]), ("Perfect Days", 2023, "Wim Wenders"))
-        self.assertEqual(result["cover_url"], "https://upload.wikimedia.org/wikipedia/en/c/c9/Perfect_Days_poster.jpg")
+        self.assertEqual(result["cover_url"], "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Perfect_Days_set.jpg/500px-Perfect_Days_set.jpg")
         self.assertTrue(providers.cover_allowed(result["cover_url"]))
+        [wikipedia] = [params for url, params, _ in web.calls if url == providers.WIKIPEDIA]
+        self.assertEqual(wikipedia["pilicense"], "free")
         search = web.calls[0][1]["srsearch"]
         self.assertIn("haswbstatement:P31=Q11424|", search)
 
     def test_film_details(self):
-        self.web(("wikidata.org", wikidata_api({"Q117663112": WD_PERFECT_DAYS})), ("wikipedia.org", WIKIPEDIA_PAGE))
+        self.web(
+            ("wikidata.org", wikidata_api({"Q117663112": WD_PERFECT_DAYS})),
+            ("wikipedia.org", WIKIPEDIA_PAGE),
+            ("commons.wikimedia.org", commons_api("Perfect Days set.jpg")),
+        )
         data = providers.wikidata_fetch(MediaType.MOVIE, "Q117663112")
         self.assertEqual(data["release_date"], date(2023, 5, 25))  # the earliest release
         self.assertEqual(data["runtime"], 123)
@@ -251,12 +288,39 @@ class WikidataTests(SourceTestCase):
         self.assertIn("Wim Wenders", data["description"])
         self.assertIn("From Wikipedia (CC BY-SA 4.0)", data["description"])
         self.assertEqual(data["url"], "https://en.wikipedia.org/wiki/Perfect_Days")
+        self.assertEqual(
+            data["cover_credit"],
+            {
+                "artist": "Ada Lens",
+                "licence": "CC BY 4.0",
+                "licence_url": "https://creativecommons.org/licenses/by/4.0",
+                "page": "https://commons.wikimedia.org/wiki/File:Perfect_Days_set.jpg",
+            },
+        )
+
+    def test_picture_that_is_not_free_is_not_used(self):
+        for commons in (
+            commons_api(),  # only on the English Wikipedia
+            commons_api("Perfect Days set.jpg", Artist=None),
+            commons_api("Perfect Days set.jpg", LicenseShortName=None),
+            commons_api("Perfect Days set.jpg", NonFree="true"),
+        ):
+            self.web(
+                ("wikidata.org", wikidata_api({"Q117663112": WD_PERFECT_DAYS})),
+                ("wikipedia.org", WIKIPEDIA_PAGE),
+                ("commons.wikimedia.org", commons),
+            )
+            data = providers.wikidata_fetch(MediaType.MOVIE, "Q117663112")
+            self.assertEqual((data["cover_url"], data["cover_credit"]), ("", {}))
 
     def test_game_without_wikipedia_page_uses_commons(self):
-        self.web(("wikidata.org", wikidata_api({"Q19631660": WD_OUTER_WILDS})))
+        self.web(
+            ("wikidata.org", wikidata_api({"Q19631660": WD_OUTER_WILDS})),
+            ("commons.wikimedia.org", commons_api("Outer Wilds logo.png")),
+        )
         [result] = providers.wikidata_search(MediaType.GAME, "outer wilds")
         self.assertEqual((result["title"], result["year"], result["creator"]), ("Outer Wilds", 2019, "Mobius Digital"))
-        self.assertTrue(result["cover_url"].startswith("https://commons.wikimedia.org/wiki/Special:FilePath/Outer_Wilds_logo.png"))
+        self.assertIn("Outer_Wilds_logo.png", result["cover_url"])
         data = providers.wikidata_fetch(MediaType.GAME, "Q19631660")
         self.assertIsNone(data["release_date"])  # only the year is known
         self.assertEqual(data["genres"], ["Action-adventure"])
@@ -287,39 +351,132 @@ class WikidataTests(SourceTestCase):
 # The sources that were there before
 
 
-class AniListTests(SourceTestCase):
-    MEDIA = {
-        "id": 154587,
-        "siteUrl": "https://anilist.co/anime/154587",
-        "title": {"romaji": "Sousou no Frieren", "english": "Frieren: Beyond Journey's End", "native": "葬送のフリーレン"},
-        "startDate": {"year": 2023, "month": 9, "day": 29},
-        "description": "The adventure is over.<br><br>(Source: Crunchyroll)&nbsp;<i>x</i>",
-        "genres": ["Adventure"],
-        "episodes": 28,
-        "chapters": None,
-        "duration": 24,
-        "status": "FINISHED",
-        "format": "TV",
-        "coverImage": {"extraLarge": "https://s4.anilist.co/file/large.jpg", "large": "https://s4.anilist.co/file/medium.jpg"},
-        "studios": {"nodes": [{"name": "MADHOUSE"}]},
-        "staff": {"nodes": []},
-        "nextAiringEpisode": None,
-    }
+WD_FRIEREN = {
+    "id": "Q130377145",
+    "labels": {"en": {"value": "Frieren, season 1"}},
+    "sitelinks": {},
+    "claims": {
+        "P31": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"id": "Q100269041"}}}}],
+        "P580": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"time": "+2023-09-29T00:00:00Z", "precision": 11}}}}],
+        "P272": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"id": "Q650867"}}}}],
+        "P1113": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"amount": "+28", "unit": "1"}}}}],
+        "P8729": [{"rank": "normal", "mainsnak": {"datavalue": {"value": "154587"}}}],
+    },
+}
+
+
+class AnimeTests(SourceTestCase):
+    """Anime and manga come from Wikidata; AniList's terms don't allow trackers."""
 
     def test_search_and_fetch(self):
-        self.web(("Page(perPage", {"data": {"Page": {"media": [self.MEDIA]}}}), ("Media(id", {"data": {"Media": self.MEDIA}}))
-        [result] = providers.anilist_search(MediaType.ANIME, "frieren")
-        self.assertEqual(result["cover_url"], "https://s4.anilist.co/file/large.jpg")  # the big one
-        self.assertEqual(result["creator"], "MADHOUSE")
-        data = providers.anilist_fetch(MediaType.ANIME, "154587")
-        self.assertEqual(data["description"], "The adventure is over.\n\n(Source: Crunchyroll)\xa0x")
-        self.assertEqual((data["total"], data["runtime"], data["status_text"]), (28, 24, "Finished"))
-        self.assertEqual(data["original_title"], "葬送のフリーレン")
+        web = self.web(("wikidata.org", wikidata_api({"Q130377145": WD_FRIEREN})))
+        [result] = providers.search(MediaType.ANIME, "frieren")
+        self.assertEqual((result["source"], result["year"], result["cover_url"]), (Source.WIKIDATA, 2023, ""))
+        self.assertIn("|P8729", web.calls[0][1]["srsearch"])
+        data = providers.fetch(Source.WIKIDATA, MediaType.ANIME, "Q130377145")
+        self.assertEqual((data["total"], data["release_date"]), (28, date(2023, 9, 29)))
+        self.assertEqual(data["creator"], "Q650867")  # the studio
 
-    def test_errors(self):
-        self.web(("graphql", {"errors": [{"message": "Not Found."}], "data": None}))
-        with self.assertRaisesMessage(providers.ProviderError, "Not Found."):
-            providers.anilist_fetch(MediaType.ANIME, "1")
+    def test_anilist_is_never_asked(self):
+        self.assertNotIn(Source.ANILIST, providers.PROVIDERS)
+        self.assertFalse(providers.cover_allowed("https://s4.anilist.co/file/large.jpg"))
+
+
+class ReplaceAniListTests(SourceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.user = User.objects.create_user("fan@example.com", "pw")
+        self.item = Item.objects.create(
+            source=Source.ANILIST, media_type=MediaType.ANIME, source_id="154587", title="Frieren", year=2023, creator="MADHOUSE"
+        )
+        self.entry = Entry.objects.create(user=self.user, item=self.item, status=Status.IN_PROGRESS, score=9, notes="slow", progress=2)
+        self.play = Play.objects.create(user=self.user, item=self.item)
+        self.review = Review.objects.create(user=self.user, item=self.item, body="Lovely.")
+
+    def refresh(self):
+        call_command("refresh_library", no_ratings=True, stdout=mock.Mock(), stderr=mock.Mock())
+
+    def assert_kept(self, item):
+        entry = Entry.objects.get(user=self.user)
+        self.assertEqual((entry.item, entry.status, entry.score, entry.notes, entry.progress), (item, Status.IN_PROGRESS, 9, "slow", 2))
+        self.assertEqual(Play.objects.get().item, item)
+        self.assertEqual(Review.objects.get().item, item)
+
+    def test_found_on_wikidata(self):
+        self.web(("wikidata.org", wikidata_with_lookup({"Q130377145": WD_FRIEREN}, "Q130377145")))
+        self.refresh()
+        item = Item.objects.get()
+        self.assertEqual((item.pk, item.source, item.source_id, item.total), (self.item.pk, Source.WIKIDATA, "Q130377145", 28))
+        self.assert_kept(item)
+
+    def test_already_there_from_wikidata(self):
+        other = User.objects.create_user("other@example.com", "pw")
+        target = Item.objects.create(source=Source.WIKIDATA, media_type=MediaType.ANIME, source_id="Q130377145", title="Frieren", refreshed_at=timezone.now())
+        Entry.objects.create(user=other, item=target, score=5)
+        Review.objects.create(user=other, item=self.item, body="Hm.")
+        Comment.objects.create(user=other, item=self.item, body="Same.")
+        self.web(("wikidata.org", wikidata_with_lookup({"Q130377145": WD_FRIEREN}, "Q130377145")))
+        self.assertEqual(services.replace_anilist(self.item), target)
+        self.assertEqual(Item.objects.get(), target)
+        self.assertEqual(Entry.objects.get(user=self.user).item, target)
+        self.assertEqual(Play.objects.get().item, target)
+        self.assertEqual((target.reviews.count(), target.comments.count(), target.entries.count()), (2, 1, 2))
+
+    def test_unknown_on_wikidata_becomes_added_by_hand(self):
+        self.web(("wikidata.org", wikidata_with_lookup({}, "")))
+        self.refresh()
+        item = Item.objects.get()
+        self.assertEqual((item.source, item.title, item.year, item.creator), (Source.MANUAL, "Frieren", 2023, "MADHOUSE"))
+        self.assertTrue(item.visible_to(self.user))
+        self.assert_kept(item)
+
+    def test_wikidata_down_tries_again_later(self):
+        self.web(("wikidata.org", providers.ProviderError("down")))
+        self.refresh()
+        self.assertEqual(Item.objects.get().source, Source.ANILIST)
+        self.assert_kept(Item.objects.get())
+
+    def test_migration_clears_what_is_not_free(self):
+        migration = importlib.import_module("library.migrations.0003_free_sources")
+        Item.objects.filter(pk=self.item.pk).update(description="From AniList", cover=b"x", cover_url="https://s4.anilist.co/x.jpg")
+        film = Item.objects.create(source=Source.WIKIDATA, media_type=MediaType.MOVIE, source_id="Q1", title="Film", cover=b"x", cover_url="https://upload.wikimedia.org/p.jpg", refreshed_at=timezone.now())
+        book = Item.objects.create(source=Source.OPENLIBRARY, media_type=MediaType.BOOK, source_id="OL1W", title="Book", cover=b"x")
+        ExternalRating.objects.create(item=self.item, key="anilist", source="AniList", label="AniList")
+        migration.clear_unfree(apps, None)
+        for item in (self.item, film, book):
+            item.refresh_from_db()
+        self.assertEqual((self.item.description, self.item.cover, self.item.cover_url, self.item.title), ("", None, "", "Frieren"))
+        self.assertEqual((film.cover, film.cover_url, film.refreshed_at), (None, "", None))
+        self.assertEqual(bytes(book.cover), b"x")
+        self.assertFalse(ExternalRating.objects.exists())
+        self.assert_kept(self.item)
+
+
+class CoverTests(SourceTestCase):
+    def setUp(self):
+        super().setUp()
+        self.admin = User.objects.create_superuser("admin@example.com", "pw")
+        self.client.force_login(self.admin)
+
+    def test_credit_on_the_item_page(self):
+        credit = {"artist": "Ada <b>", "licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0", "page": "https://commons.wikimedia.org/wiki/File:X.jpg"}
+        item = Item.objects.create(source=Source.WIKIDATA, media_type=MediaType.MOVIE, source_id="Q1", title="Film", cover=b"x", cover_credit=credit)
+        response = self.client.get(item.get_absolute_url())
+        self.assertContains(response, "Ada &lt;b&gt;")
+        self.assertContains(response, 'href="https://commons.wikimedia.org/wiki/File:X.jpg"')
+
+    def test_taken_down_stays_down(self):
+        item = Item.objects.create(source=Source.TVMAZE, media_type=MediaType.TV, source_id="44933", title="Severance", cover=b"x", cover_url="https://static.tvmaze.com/o.jpg")
+        self.client.post(reverse("admin:library_item_changelist"), {"action": "take_down_cover", "_selected_action": [item.pk]})
+        item.refresh_from_db()
+        self.assertEqual((item.cover_blocked, item.cover, item.cover_src), (True, None, ""))
+        self.assertEqual(self.client.get(reverse("library:cover", args=[item.pk])).status_code, 404)
+        self.web(("/shows/44933", TVMAZE_SHOW), ("/search/shows", TVMAZE_SEARCH))
+        with mock.patch.object(providers, "fetch_cover") as fetch:
+            services.refresh_item(item)
+        fetch.assert_not_called()
+        response = self.client.get(reverse("library:search"), {"type": "tv", "q": "severance"})
+        self.assertEqual([r["cover"] for r in response.context["results"]], [""])
 
 
 class OpenLibraryTests(SourceTestCase):
@@ -483,16 +640,6 @@ class ElsewhereSourceTests(ElsewhereTestCase):
         ratings.refresh(item)
         self.assertFalse(item.external_ratings.exists())
 
-    def test_anilist(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "154587")
-        self.web(
-            ("wikidata.org", wikidata_with_lookup({}, "")),
-            ("graphql", {"data": {"Media": {"siteUrl": "https://anilist.co/anime/154587", "averageScore": 91, "meanScore": 90, "popularity": 493490, "favourites": 1}}}),
-        )
-        ratings.refresh(item)
-        row = item.external_ratings.get()
-        self.assertEqual((row.display, row.count, row.count_label, row.percent), ("91%", 493490, "on lists", 91))
-
     def test_open_library_ratings_and_shelves(self):
         item = self.item(Source.OPENLIBRARY, MediaType.BOOK, "OL46611W")
         self.web(
@@ -530,22 +677,22 @@ class ElsewhereSourceTests(ElsewhereTestCase):
         self.assertEqual([r.display for r in item.external_ratings.all()], ["89%", "85%"])
 
     def test_failing_source_keeps_last_scores(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "1")
-        ExternalRating.objects.create(item=item, key="anilist", source="AniList", label="AniList", display="80%")
-        self.web(("wikidata.org", providers.ProviderError("down")), ("graphql", providers.ProviderError("down")))
+        item = self.item(Source.TVMAZE, MediaType.TV, "1")
+        ExternalRating.objects.create(item=item, key="tvmaze", source="TVmaze", label="TVmaze", display="80%")
+        self.web(("wikidata.org", providers.ProviderError("down")), ("/shows/1", providers.ProviderError("down")))
         ratings.refresh(item, force=True)
         self.assertEqual(item.external_ratings.get().display, "80%")
 
     def test_score_gone_at_source_is_removed(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "1")
-        ExternalRating.objects.create(item=item, key="anilist", source="AniList", label="AniList", display="80%")
-        self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("graphql", {"data": {"Media": {"averageScore": None}}}))
+        item = self.item(Source.TVMAZE, MediaType.TV, "1")
+        ExternalRating.objects.create(item=item, key="tvmaze", source="TVmaze", label="TVmaze", display="80%")
+        self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("/shows/1", {"rating": {"average": None}}))
         ratings.refresh(item, force=True)
         self.assertFalse(item.external_ratings.exists())
 
     def test_only_when_stale(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "1")
-        web = self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("graphql", {"data": {"Media": {"averageScore": 70}}}))
+        item = self.item(Source.TVMAZE, MediaType.TV, "1")
+        web = self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("/shows/1", {"rating": {"average": 7.0}}))
         self.assertTrue(ratings.refresh(item))
         calls = len(web.calls)
         self.assertFalse(ratings.refresh(item))
@@ -562,8 +709,8 @@ class ElsewhereSourceTests(ElsewhereTestCase):
 
 class ElsewherePageTests(ElsewhereTestCase):
     def test_item_page_shows_stored_scores_and_community_without_waiting(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "1")
-        ExternalRating.objects.create(item=item, key="anilist", source="AniList", label="AniList", display="91%", value=91, scale=100, count=1200, count_label="on lists", url="https://anilist.co/anime/1")
+        item = self.item(Source.TVMAZE, MediaType.TV, "1")
+        ExternalRating.objects.create(item=item, key="tvmaze", source="TVmaze", label="TVmaze", display="91%", value=91, scale=100, count=1200, count_label="on lists", url="https://www.tvmaze.com/shows/1")
         other = User.objects.create_user("other@example.com", "pw")
         Entry.objects.create(user=self.user, item=item, score=9)
         Entry.objects.create(user=other, item=item, score=8)
@@ -579,7 +726,7 @@ class ElsewherePageTests(ElsewhereTestCase):
         self.assertNotContains(response, "data-elsewhere=")  # fresh: no need to fetch again
 
     def test_stale_block_asks_the_script_to_fetch(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "1")
+        item = self.item(Source.TVMAZE, MediaType.TV, "1")
         self.web()
         response = self.client.get(item.get_absolute_url())
         url = reverse("library:elsewhere", args=[item.pk])
@@ -587,17 +734,17 @@ class ElsewherePageTests(ElsewhereTestCase):
         self.assertContains(response, "Looking around")
 
     def test_fragment_fetches_and_renders(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "1")
-        self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("graphql", {"data": {"Media": {"averageScore": 77, "siteUrl": "https://anilist.co/anime/1"}}}))
+        item = self.item(Source.TVMAZE, MediaType.TV, "1")
+        self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("/shows/1", {"rating": {"average": 7.7}, "url": "https://www.tvmaze.com/shows/1"}))
         response = self.client.get(reverse("library:elsewhere", args=[item.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "<html")
-        self.assertContains(response, "77%")
-        self.assertContains(response, 'href="https://anilist.co/anime/1"')
+        self.assertContains(response, "7.7/10")
+        self.assertContains(response, 'href="https://www.tvmaze.com/shows/1"')
         self.assertNotContains(response, "data-elsewhere=")
 
     def test_fragment_never_breaks(self):
-        item = self.item(Source.ANILIST, MediaType.ANIME, "1")
+        item = self.item(Source.TVMAZE, MediaType.TV, "1")
         with mock.patch.object(ratings, "collect", side_effect=RuntimeError("boom")):
             response = self.client.get(reverse("library:elsewhere", args=[item.pk]))
         self.assertEqual(response.status_code, 200)
@@ -609,10 +756,10 @@ class ElsewherePageTests(ElsewhereTestCase):
         self.assertEqual(self.client.get(reverse("library:elsewhere", args=[item.pk])).status_code, 302)
 
     def test_refresh_library_fetches_scores_for_tracked_items(self):
-        tracked = self.item(Source.ANILIST, MediaType.ANIME, "1", status_text="Finished")
-        self.item(Source.ANILIST, MediaType.ANIME, "2", status_text="Finished")  # nobody tracks it
+        tracked = self.item(Source.TVMAZE, MediaType.TV, "1", status_text="Ended")
+        self.item(Source.TVMAZE, MediaType.TV, "2", status_text="Ended")  # nobody tracks it
         Entry.objects.create(user=self.user, item=tracked, status=Status.COMPLETED)
-        self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("graphql", {"data": {"Media": {"averageScore": 70}}}))
+        self.web(("wikidata.org", wikidata_with_lookup({}, "")), ("/shows/1", {"rating": {"average": 7.0}}))
         call_command("refresh_library", stdout=mock.Mock(), stderr=mock.Mock())
         self.assertEqual(ExternalRating.objects.get().item, tracked)
 

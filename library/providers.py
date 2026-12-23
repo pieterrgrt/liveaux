@@ -190,91 +190,6 @@ def tmdb_find_imdb(imdb_id):
     return None
 
 
-# AniList: anime and manga. No key needed.
-
-ANILIST = "https://graphql.anilist.co"
-
-ANILIST_FIELDS = """
-  id siteUrl title { romaji english native } startDate { year month day } description(asHtml: false)
-  genres episodes chapters duration status format coverImage { extraLarge large }
-  studios(isMain: true) { nodes { name } } staff(perPage: 3) { nodes { name { full } } }
-  nextAiringEpisode { airingAt episode }
-"""
-
-
-def _anilist(query, variables, timeout=None):
-    body = json.dumps({"query": query, "variables": variables}).encode()
-    data = _get_json(
-        ANILIST, data=body, headers={"Content-Type": "application/json", "Accept": "application/json"}, timeout=timeout
-    )
-    if data.get("errors"):
-        raise ProviderError(data["errors"][0].get("message", "AniList error"))
-    return data["data"]
-
-
-def _anilist_title(m):
-    t = m.get("title") or {}
-    return t.get("english") or t.get("romaji") or t.get("native") or ""
-
-
-def _anilist_creator(m, media_type):
-    if media_type == MediaType.ANIME:
-        return ", ".join(s["name"] for s in (m.get("studios") or {}).get("nodes", []))
-    return ", ".join(s["name"]["full"] for s in (m.get("staff") or {}).get("nodes", [])[:2])
-
-
-def _anilist_cover(m):
-    cover = m.get("coverImage") or {}
-    return cover.get("extraLarge") or cover.get("large") or ""
-
-
-def anilist_search(media_type, query):
-    kind = "ANIME" if media_type == MediaType.ANIME else "MANGA"
-    data = _anilist(
-        f"query ($q: String) {{ Page(perPage: 20) {{ media(search: $q, type: {kind}) {{ {ANILIST_FIELDS} }} }} }}",
-        {"q": query},
-    )
-    return [
-        {
-            "source": Source.ANILIST,
-            "source_id": str(m["id"]),
-            "media_type": media_type,
-            "title": _anilist_title(m),
-            "year": (m.get("startDate") or {}).get("year"),
-            "creator": _anilist_creator(m, media_type),
-            "cover_url": _anilist_cover(m),
-        }
-        for m in data["Page"]["media"]
-    ]
-
-
-def anilist_fetch(media_type, source_id):
-    data = _anilist(f"query ($id: Int) {{ Media(id: $id) {{ {ANILIST_FIELDS} }} }}", {"id": int(source_id)})
-    m = data["Media"]
-    start = m.get("startDate") or {}
-    released = None
-    if start.get("year"):
-        released = date(start["year"], start.get("month") or 1, start.get("day") or 1)
-    upcoming = m.get("nextAiringEpisode")
-    if upcoming:
-        released = date.fromtimestamp(upcoming["airingAt"])
-    original = (m.get("title") or {}).get("native") or ""
-    return {
-        "title": _anilist_title(m),
-        "original_title": original,
-        "year": start.get("year"),
-        "release_date": released,
-        "creator": _anilist_creator(m, media_type),
-        "description": _strip_tags(m.get("description") or ""),
-        "genres": m.get("genres") or [],
-        "runtime": m.get("duration") or None,
-        "total": m.get("episodes") if media_type == MediaType.ANIME else m.get("chapters"),
-        "status_text": (m.get("status") or "").replace("_", " ").capitalize(),
-        "cover_url": _anilist_cover(m),
-        "url": m.get("siteUrl") or "",
-    }
-
-
 def _strip_tags(text):
     """Plain text from a bit of HTML: line breaks kept, tags gone, &amp; and friends decoded."""
     text = re.sub(r"<br\s*/?>", "\n", text or "", flags=re.I)
@@ -546,17 +461,23 @@ def tvmaze_fetch(media_type, source_id):
     }
 
 
-# Wikidata and Wikipedia: films and games when there's no TMDB or IGDB key. No key needed.
-# Wikidata is CC0. Descriptions come from the English Wikipedia (CC BY-SA) and say so.
+# Wikidata and Wikipedia: anime and manga, and films and games when there's no TMDB or IGDB key. No key needed.
+# Wikidata is CC0. Descriptions come from the English Wikipedia (CC BY-SA) and say so. Pictures come from
+# Wikimedia Commons, with their maker and licence.
 
 WIKIDATA = "https://www.wikidata.org/w/api.php"
 WIKIPEDIA = "https://en.wikipedia.org/w/api.php"
+COMMONS = "https://commons.wikimedia.org/w/api.php"
 # What a search on Wikidata is narrowed to: instances of these classes, or anything with one of these ids.
 WIKIDATA_KINDS = {
     # film, animated feature film, documentary film, short film, television film; or a TMDB film id
     MediaType.MOVIE: ["P31=Q11424", "P31=Q29168811", "P31=Q93204", "P31=Q24862", "P31=Q506240", "P4947"],
     # video game; or an IGDB id
     MediaType.GAME: ["P31=Q7889", "P5794"],
+    # anime television series, anime film; or an AniList id, which seasons of a series have too
+    MediaType.ANIME: ["P31=Q63952888", "P31=Q20650540", "P8729"],
+    # manga series, manga; or an AniList id
+    MediaType.MANGA: ["P31=Q21198342", "P31=Q8274", "P8731"],
 }
 WIKIDATA_MINUTE, WIKIDATA_HOUR = "Q7727", "Q25235"
 
@@ -651,8 +572,8 @@ def _wikidata_date(value):
 
 
 def _wikidata_released(entity):
-    """The first publication date: (date or None, year or None)."""
-    found = [_wikidata_date(v) for v in wikidata_values(entity, "P577")]
+    """When it first came out, or a series started: (date or None, year or None)."""
+    found = [_wikidata_date(v) for prop in ("P577", "P580") for v in wikidata_values(entity, prop)]
     found = [f for f in found if f[1]]
     if not found:
         return None, None
@@ -677,12 +598,26 @@ def _wikidata_minutes(entity):
     return None
 
 
+def _wikidata_episodes(entity):
+    """How many episodes there are; an anime film counts as one."""
+    counts = []
+    for value in wikidata_values(entity, "P1113"):
+        try:
+            counts.append(int(float(value["amount"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    if counts:
+        return max(counts) or None
+    return 1 if "Q20650540" in _wikidata_ids(entity, "P31") else None
+
+
 def _enwiki_title(entity):
     return ((entity.get("sitelinks") or {}).get("enwiki") or {}).get("title", "")
 
 
 def wikipedia_pages(titles, *, intro=False, timeout=None):
-    """{title: {"extract", "image", "url"}} from the English Wikipedia: the lead section and its picture."""
+    """{title: {"extract", "image", "url"}} from the English Wikipedia: the lead section and the file name
+    of its picture. Only a free picture: posters and covers under fair use are left out."""
     titles = [t for t in dict.fromkeys(titles) if t]
     if not titles:
         return {}
@@ -690,9 +625,8 @@ def wikipedia_pages(titles, *, intro=False, timeout=None):
         "action": "query",
         "titles": "|".join(titles[:20]),
         "prop": "pageimages|info" + ("|extracts" if intro else ""),
-        "piprop": "thumbnail",
-        "pithumbsize": 500,
-        "pilicense": "any",
+        "piprop": "name",
+        "pilicense": "free",
         "inprop": "url",
         "redirects": 1,
         "format": "json",
@@ -706,8 +640,7 @@ def wikipedia_pages(titles, *, intro=False, timeout=None):
     for page in data.get("pages", []):
         if page.get("missing"):
             continue
-        image = (page.get("thumbnail") or {}).get("source", "").split("?")[0]
-        info = {"extract": page.get("extract", ""), "image": image, "url": page.get("fullurl", "")}
+        info = {"extract": page.get("extract", ""), "image": page.get("pageimage", ""), "url": page.get("fullurl", "")}
         pages[page["title"]] = info
         if page["title"] in renamed:
             pages[renamed[page["title"]]] = info
@@ -725,20 +658,70 @@ def _lead(text, words=90):
     return "\n\n".join(kept)
 
 
-def _commons_image(entity):
-    for name in wikidata_values(entity, "P3383") + wikidata_values(entity, "P18") + wikidata_values(entity, "P154"):
-        if isinstance(name, str):
-            return "https://commons.wikimedia.org/wiki/Special:FilePath/" + urllib.parse.quote(name.replace(" ", "_")) + "?width=500"
-    return ""
+def _image_names(entity, page):
+    """Files that could be the cover, best first: Wikipedia's picture, a poster, a picture, a logo."""
+    names = [page.get("image", "")]
+    for prop in ("P3383", "P18", "P154"):
+        names += [v for v in wikidata_values(entity, prop) if isinstance(v, str)]
+    return [n for n in dict.fromkeys(_file_name(n) for n in names) if n][:4]
+
+
+def _file_name(name):
+    name = name.replace("_", " ").strip()
+    return name[:1].upper() + name[1:]
+
+
+def commons_images(names, timeout=None):
+    """{file name: {"url", "credit"}} for the files on Wikimedia Commons that say who made them and under which
+    licence. Commons only takes free files. What only the English Wikipedia has, such as a poster that is in the
+    public domain in the US but not here, isn't on Commons and is left out."""
+    names = list(dict.fromkeys(names))
+    images = {}
+    for start in range(0, len(names), 50):
+        data = _wikimedia(
+            COMMONS,
+            {
+                "action": "query",
+                "titles": "|".join(f"File:{n}" for n in names[start : start + 50]),
+                "prop": "imageinfo",
+                "iiprop": "url|extmetadata",
+                "iiurlwidth": 500,
+                "iiextmetadatafilter": "Artist|LicenseShortName|LicenseUrl|NonFree",
+                "format": "json",
+                "formatversion": "2",
+            },
+            timeout=timeout,
+        )
+        for page in data.get("query", {}).get("pages", []):
+            info = (page.get("imageinfo") or [{}])[0]
+            meta = {k: str(v.get("value", "")) for k, v in (info.get("extmetadata") or {}).items()}
+            artist = " ".join(_strip_tags(meta.get("Artist")).split())
+            licence = meta.get("LicenseShortName", "").strip()
+            file_page, url = info.get("descriptionurl", ""), info.get("thumburl", "").split("?")[0]
+            if not (artist and licence and file_page and url) or meta.get("NonFree"):
+                continue
+            licence_url = meta.get("LicenseUrl", "")
+            images[page["title"].removeprefix("File:")] = {
+                "url": url,
+                "credit": {
+                    "artist": artist[:200],
+                    "licence": licence[:60],
+                    "licence_url": licence_url if licence_url.startswith("https://") else "",
+                    "page": file_page,
+                },
+            }
+    return images
 
 
 def _wikidata_creators(entity, media_type):
-    return _wikidata_ids(entity, "P57" if media_type == MediaType.MOVIE else "P178")
+    """Director, developer, studio, or writer and artist."""
+    props = {MediaType.MOVIE: ["P57"], MediaType.ANIME: ["P272"], MediaType.MANGA: ["P50", "P170"]}.get(media_type, ["P178"])
+    return list(dict.fromkeys(c for prop in props for c in _wikidata_ids(entity, prop)))
 
 
 def _genre_name(label):
     """'science fiction film' → 'Science fiction'. Wikidata's genres say what they're a genre of."""
-    label = re.sub(r"\s+(film|video game|game|genre)$", "", label.strip())
+    label = re.sub(r"\s+(film|video game|game|genre|anime and manga|anime|manga)$", "", label.strip())
     return label[:1].upper() + label[1:]
 
 
@@ -752,6 +735,8 @@ def wikidata_search(media_type, query):
     entities = wikidata_entities(ids)
     names = wikidata_labels([c for e in entities.values() for c in _wikidata_creators(e, media_type)[:2]])
     pages = wikipedia_pages([_enwiki_title(e) for e in entities.values()])
+    names_of = {qid: _image_names(e, pages.get(_enwiki_title(e)) or {}) for qid, e in entities.items()}
+    images = commons_images([n for found in names_of.values() for n in found])
     results = []
     for qid in ids:
         entity = entities.get(qid)
@@ -766,7 +751,7 @@ def wikidata_search(media_type, query):
                 "title": wikidata_label(entity),
                 "year": _wikidata_released(entity)[1],
                 "creator": ", ".join(names.get(c, "") for c in _wikidata_creators(entity, media_type)[:2] if names.get(c)),
-                "cover_url": page.get("image") or _commons_image(entity),
+                "cover_url": next((images[n]["url"] for n in names_of[qid] if n in images), ""),
                 "_rank": (wikidata_label(entity).casefold() != query.strip().casefold(), not page),
             }
         )
@@ -785,6 +770,9 @@ def wikidata_fetch(media_type, source_id):
     genres = _wikidata_ids(entity, "P136")
     names = wikidata_labels(creators[:4] + genres[:6])
     page = wikipedia_pages([_enwiki_title(entity)], intro=True).get(_enwiki_title(entity)) or {}
+    candidates = _image_names(entity, page)
+    images = commons_images(candidates)
+    image = next((images[n] for n in candidates if n in images), {"url": "", "credit": {}})
     released, year = _wikidata_released(entity)
     title = wikidata_label(entity)
     original = next((v.get("text", "") for v in wikidata_values(entity, "P1476") if isinstance(v, dict)), "")
@@ -799,11 +787,14 @@ def wikidata_fetch(media_type, source_id):
         "creator": ", ".join(names[c] for c in creators[:3] if names.get(c)),
         "description": description,
         "genres": list(dict.fromkeys(_genre_name(names[g]) for g in genres[:6] if names.get(g))),
-        "cover_url": page.get("image") or _commons_image(entity),
+        "cover_url": image["url"],
+        "cover_credit": image["credit"],
         "url": page.get("url") or f"https://www.wikidata.org/wiki/{source_id}",
     }
     if media_type == MediaType.MOVIE:
         fields |= {"runtime": _wikidata_minutes(entity), "total": 1}
+    elif media_type == MediaType.ANIME:
+        fields |= {"runtime": _wikidata_minutes(entity), "total": _wikidata_episodes(entity)}
     return fields
 
 
@@ -878,7 +869,6 @@ def igdb_fetch(media_type, source_id):
 
 PROVIDERS = {
     Source.TMDB: (tmdb_search, tmdb_fetch),
-    Source.ANILIST: (anilist_search, anilist_fetch),
     Source.OPENLIBRARY: (openlibrary_search, openlibrary_fetch),
     Source.MUSICBRAINZ: (musicbrainz_search, musicbrainz_fetch),
     Source.ITUNES: (itunes_search, itunes_fetch),
@@ -897,8 +887,8 @@ def source_for(media_type):
     return {
         MediaType.MOVIE: Source.TMDB if settings.TMDB_API_KEY else Source.WIKIDATA,
         MediaType.TV: Source.TMDB if settings.TMDB_API_KEY else Source.TVMAZE,
-        MediaType.ANIME: Source.ANILIST,
-        MediaType.MANGA: Source.ANILIST,
+        MediaType.ANIME: Source.WIKIDATA,
+        MediaType.MANGA: Source.WIKIDATA,
         MediaType.BOOK: Source.OPENLIBRARY,
         MediaType.MUSIC: Source.MUSICBRAINZ,
         MediaType.PODCAST: Source.ITUNES,
@@ -927,14 +917,13 @@ def fetch(source, media_type, source_id):
 # Covers are fetched from these hosts only, so the cover proxy can't be pointed at anything else.
 COVER_HOSTS = (
     "image.tmdb.org",
-    "s4.anilist.co",
     "covers.openlibrary.org",
     "coverartarchive.org",
     "images.igdb.com",
     ".mzstatic.com",
     "static.tvmaze.com",
     "upload.wikimedia.org",
-    "commons.wikimedia.org",
+    "thumb.wikimedia.org",
 )
 MAX_COVER_BYTES = 3 * 1024 * 1024
 

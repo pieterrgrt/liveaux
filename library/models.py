@@ -39,7 +39,7 @@ MEDIA = {
 
 class Source(models.TextChoices):
     TMDB = "tmdb", "TMDB"
-    ANILIST = "anilist", "AniList"
+    ANILIST = "anilist", "AniList"  # no longer used: see services.replace_anilist
     OPENLIBRARY = "openlibrary", "Open Library"
     MUSICBRAINZ = "musicbrainz", "MusicBrainz"
     ITUNES = "itunes", "Apple Podcasts"
@@ -76,6 +76,12 @@ class Item(models.Model):
     # The cover is fetched by liveaux and served from here, so visitors' browsers never contact the source.
     cover = models.BinaryField(null=True, blank=True, editable=False)
     cover_type = models.CharField(max_length=40, blank=True, editable=False)
+    cover_credit = models.JSONField(
+        default=dict, blank=True, help_text="For a picture from Wikimedia Commons: artist, licence, licence_url, page."
+    )
+    cover_blocked = models.BooleanField(
+        "cover taken down", default=False, help_text="A rights holder asked: never show or fetch a cover again."
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -144,7 +150,7 @@ class Item(models.Model):
 
     @property
     def cover_src(self):
-        if self.cover or self.cover_url:
+        if not self.cover_blocked and (self.cover or self.cover_url):
             return reverse("library:cover", args=[self.pk])
         return ""
 
@@ -370,7 +376,7 @@ class Copy(models.Model):
 class ExternalRating(models.Model):
     """What another site says about an item: a score and how many people gave one. Shown under Elsewhere.
 
-    Only from official APIs and open data (Wikidata, TMDB, TVmaze, AniList, Open Library, MusicBrainz, IGDB).
+    Only from official APIs and open data (Wikidata, TMDB, TVmaze, Open Library, MusicBrainz, IGDB).
     """
 
     item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name="external_ratings")
