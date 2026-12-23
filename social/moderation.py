@@ -54,7 +54,7 @@ def kind_of(content):
     if isinstance(content, MediaList):
         return "list"
     if isinstance(content, Page):
-        return content.kind
+        return str(content.kind_label)
     return "comment" if isinstance(content, Comment) else "review"
 
 

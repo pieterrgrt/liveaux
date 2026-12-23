@@ -13,7 +13,7 @@
     {% include "social/_share.html" with title="Reviews by "|add:owner.public_name %}
     {% if owner.log_is_public %}<a class="link-button" href="{% url 'logbook:public' owner.pk %}">Log</a>{% endif %}
     {% if owner.library_is_public %}<a class="link-button" href="{% url 'library:public' owner.pk %}">Library</a>{% endif %}
-    {% include "social/_report_link.html" with kind="profile" pk=owner.pk mine=is_own %}
+    {% if reportable %}{% include "social/_report_link.html" with kind="profile" pk=owner.pk mine=is_own %}{% endif %}
     {% if is_own and not user.display_name %}<a class="link-button" href="{% url 'accounts:settings' %}">Choose a name</a>{% endif %}
   </div>
 </header>

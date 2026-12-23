@@ -169,7 +169,12 @@ class ReportAdmin(admin.ModelAdmin):
         if decision is None:
             return
         # One decision per thing: every open report on it is settled with it.
-        contents = {(type(r.target), r.target.pk): r.target for r in queryset}
+        # A settled report on a profile, list or page stays settled: acting on it again would email the owner again.
+        contents = {
+            (type(r.target), r.target.pk): r.target
+            for r in queryset
+            if r.status == Report.Status.OPEN or hasattr(r.target, "is_hidden")
+        }
         told = sum(moderation.hide(content, request.user, **decision) for content in contents.values())
         by_hand = [c for c in contents.values() if not hasattr(c, "is_hidden")]
         if by_hand:

@@ -347,5 +347,11 @@ def person(request, pk):
     return render(
         request,
         "social/person.html",
-        {"owner": owner, "reviews": services.mark_liked(request.user, reviews[:100]), "review_count": reviews.count(), "is_own": owner == request.user},
+        {
+            "owner": owner,
+            "reviews": services.mark_liked(request.user, reviews[:100]),
+            "review_count": reviews.count(),
+            "is_own": owner == request.user,
+            "reportable": _may_see(request.user, owner, "profile"),
+        },
     )

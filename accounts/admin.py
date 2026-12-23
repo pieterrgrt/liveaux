@@ -53,7 +53,7 @@ class UserAdmin(BaseUserAdmin):
     actions = ["warn", "suspend", "lift"]
     action_form = SuspensionActionForm
 
-    @admin.action(description=f"Warn: suspension in {suspension.NOTICE_DAYS} days (emails why)")
+    @admin.action(description=f"Warn: suspension in {suspension.NOTICE_DAYS} days (emails why)", permissions=["change"])
     def warn(self, request, queryset):
         reason = _reason(request)
         if not reason:
@@ -64,7 +64,7 @@ class UserAdmin(BaseUserAdmin):
             else:
                 messages.error(request, f"{user.email}: the email didn't go out, so there is no warning yet.")
 
-    @admin.action(description="Suspend (emails the decision)")
+    @admin.action(description="Suspend (emails the decision)", permissions=["change"])
     def suspend(self, request, queryset):
         reason = _reason(request)
         if not reason:
@@ -83,7 +83,7 @@ class UserAdmin(BaseUserAdmin):
             else:
                 messages.error(request, f"{user.email}: the email didn't go out, so they are not suspended.")
 
-    @admin.action(description="Lift the warning or suspension (emails them)")
+    @admin.action(description="Lift the warning or suspension (emails them)", permissions=["change"])
     def lift(self, request, queryset):
         for user in queryset:
             if user.is_active and not user.suspension_notice_at:
