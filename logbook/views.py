@@ -10,6 +10,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import get_random_string
 from django.views.decorators.http import require_POST
 
 from events.models import Event
@@ -18,6 +19,8 @@ from library.models import Play
 from . import exports, imports
 from .forms import FreeLogEntryForm, LogEntryForm, LogImportForm
 from .models import LogEntry
+
+IMPORT_PROBLEMS = 20  # skipped rows shown before an import
 
 
 def _entries(user, is_own=True):
@@ -91,15 +94,35 @@ def add(request):
 
 @login_required
 def import_view(request):
+    """Two steps: a file shows what will happen, "confirm" saves it. In between the plan is in the session."""
+    waiting = request.session.pop("log_import", None)  # any other visit drops a plan that wasn't confirmed
+    if request.method == "POST" and "confirm" in request.POST:
+        # The id keeps a page in another tab from importing a file it didn't show.
+        if not waiting or waiting["id"] != request.POST["confirm"]:
+            messages.error(request, "There is no import to confirm. Choose the file again.")
+            return redirect("logbook:import")
+        created, skipped = imports.save_plan(request.user, imports.ImportPlan(rows=waiting["rows"]))
+        messages.success(request, f"Import done: {created} added, {skipped} skipped.")
+        return redirect("logbook:mine")
+
     form = LogImportForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
         try:
-            created, skipped = imports.import_csv(request.user, form.cleaned_data["file"])
+            plan = imports.parse_csv(request.user, form.cleaned_data["file"])
         except imports.ImportFailed as error:
             form.add_error("file", str(error))
         else:
-            messages.success(request, f"Import done: {created} added, {skipped} skipped.")
-            return redirect("logbook:mine")
+            plan_id = ""
+            if plan.new_count:
+                plan_id = get_random_string(16)
+                request.session["log_import"] = {"id": plan_id, "rows": plan.rows}
+            context = {
+                "plan": plan,
+                "plan_id": plan_id,
+                "problems": plan.problems[:IMPORT_PROBLEMS],
+                "max_rows": imports.MAX_ROWS,
+            }
+            return render(request, "logbook/import_preview.html", context)
     return render(request, "logbook/import.html", {"form": form})
 
 
