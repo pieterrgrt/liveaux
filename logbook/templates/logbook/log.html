@@ -5,7 +5,7 @@
 {% block content %}
 <header class="page-head">
   <h1>{% if is_own %}Where you've been{% else %}{{ owner.public_name }}{% endif %}</h1>
-  <p class="page-meta">{% if not is_own %}Log · {% endif %}{{ entries|length }} event{{ entries|length|pluralize }}{% if is_own %} · {% if user.log_is_public %}public at <a href="{% url 'logbook:public' user.pk %}">{{ request.get_host }}{% url 'logbook:public' user.pk %}</a>{% else %}only you can see this{% endif %} · <a href="{% url 'accounts:settings' %}">change</a>{% endif %}</p>
+  <p class="page-meta">{% if not is_own %}Log · {% endif %}{{ total }} event{{ total|pluralize }}{% if is_own %} · {% if user.log_is_public %}public at <a href="{% url 'logbook:public' user.pk %}">{{ request.get_host }}{% url 'logbook:public' user.pk %}</a>{% else %}only you can see this{% endif %} · <a href="{% url 'accounts:settings' %}">change</a>{% endif %}</p>
   <div class="actions">
     {% if is_own %}<a class="button" href="{% url 'logbook:add' %}">Add something that isn't in the agenda</a>{% endif %}
     <a class="link-button" href="{% url 'social:person' owner.pk %}">Reviews{% if not is_own %} by {{ owner.public_name }}{% endif %}</a>
@@ -15,14 +15,38 @@
   </div>
 </header>
 
+{% if is_own and total > 1 %}<p class="page-meta"><a href="{{ sort_url }}">{% if oldest_first %}Newest first{% else %}Oldest first{% endif %}</a></p>{% endif %}
+
 {% if is_own and years %}
   <form class="form form-search" method="get" role="search">
     <input type="search" name="q" value="{{ q }}" aria-label="Search your log">
     <button type="submit" class="button">Search</button>
   </form>
   {% if q %}
-    <p class="page-meta">{{ entries|length }} result{{ entries|length|pluralize }} for “{{ q }}” · <a href="{% url 'logbook:mine' %}">Clear</a></p>
+    <p class="page-meta">{{ total }} result{{ total|pluralize }} for “{{ q }}” · <a href="{% url 'logbook:mine' %}">Clear</a></p>
   {% endif %}
+  {% if category_chips %}
+    <p class="chips-label">Type</p>
+    <nav class="filters" aria-label="Filter by type">
+      {% for c in category_chips %}<a class="chip{% if c.active %} active{% endif %}" href="{{ c.url }}">{{ c.label }}</a>{% endfor %}
+    </nav>
+  {% endif %}
+  {% if city_chips %}
+    <p class="chips-label">City</p>
+    <nav class="filters" aria-label="Filter by city">
+      {% for c in city_chips %}<a class="chip{% if c.active %} active{% endif %}" href="{{ c.url }}">{{ c.label }}</a>{% endfor %}
+    </nav>
+  {% endif %}
+  {% if filtering %}<p class="page-meta"><a href="{{ clear_url }}">Clear filters</a></p>{% endif %}
+{% endif %}
+
+{% if on_this_day %}
+  <section class="month">
+    <h2 class="month-heading">On this day</h2>
+    <ul class="rows">
+      {% for entry in on_this_day %}{% include "logbook/_entry_row.html" %}{% endfor %}
+    </ul>
+  </section>
 {% endif %}
 
 {% if years %}
@@ -42,11 +66,21 @@
   </section>
 {% empty %}
   {% if is_own and q %}
-    <p class="empty">Nothing in your log matches “{{ q }}”.</p>
+    <p class="empty">Nothing in your log matches “{{ q }}”.{% if filtering %} <a href="{{ clear_url }}">Clear filters</a>{% endif %}</p>
+  {% elif is_own and filtering %}
+    <p class="empty">Nothing in your log matches these filters. <a href="{{ clear_url }}">Clear filters</a></p>
   {% else %}
     <p class="empty">
       {% if is_own %}Nothing here yet. Open an event you went to and press <strong>I was there</strong>, or <a href="{% url 'logbook:add' %}">add it yourself</a>.{% else %}Nothing logged yet.{% endif %}
     </p>
   {% endif %}
 {% endfor %}
+
+{% if prev_url or next_url %}
+  <p class="actions">
+    {% if prev_url %}<a class="link-button" href="{{ prev_url }}">Previous</a>{% endif %}
+    <span class="page-meta">Page {{ page }} of {{ page_count }}</span>
+    {% if next_url %}<a class="link-button" href="{{ next_url }}">Next</a>{% endif %}
+  </p>
+{% endif %}
 {% endblock %}

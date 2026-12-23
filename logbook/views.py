@@ -124,10 +124,58 @@ def delete(request, pk):
     return redirect("logbook:mine")
 
 
+PAGE_SIZE = 100
+
+
+def _int_param(request, name, low, high):
+    """An integer query parameter within [low, high], or None when missing or invalid."""
+    try:
+        value = int(request.GET.get(name, ""))
+    except ValueError:
+        return None
+    return value if low <= value <= high else None
+
+
+def _page_url(params, **changes):
+    merged = {**params, **changes}
+    query = urlencode({k: v for k, v in merged.items() if v not in (None, "")})
+    return f"?{query}" if query else "?"
+
+
 def _log_page(request, owner, is_own):
-    entries = _entries(owner, is_own)
+    all_entries = _entries(owner, is_own)
+    entries = all_entries
     years = _years(entries)
     q = request.GET.get("q", "").strip()[:100] if is_own else ""
+    soort = stad = ""
+    jaar = vanaf = None
+    oldest_first = False
+    if is_own:
+        categories = {}
+        cities = {}
+        for e in all_entries:
+            category = e.display_category
+            if category:
+                categories[category.slug] = category.name
+            if e.display_city:
+                cities.setdefault(e.display_city.casefold(), e.display_city)
+        soort = request.GET.get("soort", "").strip()
+        if soort not in categories:
+            soort = ""
+        stad = request.GET.get("stad", "").strip()[:100]
+        if stad.casefold() not in cities:
+            stad = ""
+        jaar = _int_param(request, "jaar", 1900, 9999)
+        vanaf = _int_param(request, "vanaf", 1, 10)
+        oldest_first = request.GET.get("volgorde") == "oud"
+        if soort:
+            entries = [e for e in entries if e.display_category and e.display_category.slug == soort]
+        if stad:
+            entries = [e for e in entries if e.display_city.casefold() == stad.casefold()]
+        if jaar:
+            entries = [e for e in entries if e.year == jaar]
+        if vanaf:
+            entries = [e for e in entries if e.rating and e.rating >= vanaf]
     if q:
         needle = q.casefold()
         entries = [
@@ -138,11 +186,54 @@ def _log_page(request, owner, is_own):
                 for value in (e.display_title, e.display_venue, e.display_city, e.note)
             )
         ]
-    return render(
-        request,
-        "logbook/log.html",
-        {"owner": owner, "entries": entries, "years": years, "is_own": is_own, "q": q},
-    )
+    if oldest_first:
+        entries = entries[::-1]
+    total = len(entries)
+    page_count = max(1, -(-total // PAGE_SIZE))
+    try:
+        page = int(request.GET.get("pagina", "1"))
+    except ValueError:
+        page = 1
+    page = min(max(page, 1), page_count)
+    entries = entries[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
+
+    params = {"q": q, "soort": soort, "stad": stad, "jaar": jaar, "vanaf": vanaf, "volgorde": "oud" if oldest_first else ""}
+    filtering = bool(soort or stad or jaar or vanaf)
+    context = {
+        "owner": owner,
+        "entries": entries,
+        "total": total,
+        "years": years,
+        "is_own": is_own,
+        "q": q,
+        "filtering": filtering,
+        "oldest_first": oldest_first,
+        "sort_url": _page_url(params, volgorde="" if oldest_first else "oud"),
+        "prev_url": _page_url(params, pagina=page - 1 if page > 2 else None) if page > 1 else "",
+        "next_url": _page_url(params, pagina=page + 1) if page < page_count else "",
+        "page": page,
+        "page_count": page_count,
+    }
+    if is_own:
+        def chips(options, key, active):
+            return [
+                {"label": label, "url": _page_url(params, **{key: "" if value == active else value, "pagina": None}), "active": value == active}
+                for value, label in options
+            ]
+
+        category_options = sorted(categories.items(), key=lambda kv: kv[1])
+        city_options = sorted(((c, c) for c in cities.values()), key=lambda kv: kv[0].casefold())
+        context["category_chips"] = chips(category_options, "soort", soort) if len(category_options) > 1 else []
+        context["city_chips"] = chips(city_options, "stad", stad) if len(city_options) > 1 else []
+        context["clear_url"] = _page_url({"q": q, "volgorde": params["volgorde"]})
+        if not q and not filtering and page == 1:
+            today = timezone.localdate()
+            context["on_this_day"] = [
+                e
+                for e in all_entries
+                if e.day.year < today.year and (e.day.month, e.day.day) == (today.month, today.day)
+            ]
+    return render(request, "logbook/log.html", context)
 
 
 @login_required
