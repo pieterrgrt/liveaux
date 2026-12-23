@@ -17,7 +17,7 @@ from events.models import Event
 from library.models import Play
 
 from . import exports, imports
-from .forms import FreeLogEntryForm, LogEntryForm, LogImportForm
+from .forms import DeleteLogForm, FreeLogEntryForm, LogEntryForm, LogImportForm
 from .models import LogEntry
 
 IMPORT_PROBLEMS = 20  # skipped rows shown before an import
@@ -138,13 +138,25 @@ def edit(request, pk):
     return render(request, "logbook/entry_form.html", {"form": form, "entry": entry})
 
 
-@require_POST
 @login_required
 def delete(request, pk):
-    entry = get_object_or_404(LogEntry, pk=pk, user=request.user)
+    entry = get_object_or_404(LogEntry.objects.select_related("event__venue__city"), pk=pk, user=request.user)
+    if request.method != "POST":
+        return render(request, "logbook/entry_delete.html", {"entry": entry})
     entry.delete()
     messages.success(request, f"{entry.display_title} is removed from your log.")
     return redirect("logbook:mine")
+
+
+@login_required
+def delete_all(request):
+    """Empty the log. Check-ins, lists, reviews and the account stay."""
+    form = DeleteLogForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        request.user.log_entries.all().delete()
+        messages.success(request, "Your log is empty.")
+        return redirect("logbook:mine")
+    return render(request, "logbook/delete_all.html", {"form": form, "count": request.user.log_entries.count()})
 
 
 PAGE_SIZE = 100
@@ -266,8 +278,10 @@ def mine(request):
 
 @login_required
 def export_csv(request):
-    response = HttpResponse(exports.export_csv(request.user), content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = 'attachment; filename="liveaux-log.csv"'
+    year = _int_param(request, "jaar", 1900, 9999)
+    response = HttpResponse(exports.export_csv(request.user, year), content_type="text/csv; charset=utf-8")
+    name = f"liveaux-log-{year}.csv" if year else "liveaux-log.csv"
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
     return response
 
 
@@ -285,8 +299,46 @@ def public(request, pk):
     return _log_page(request, owner, is_own=False)
 
 
-def year_stats(entries):
-    """Numbers for a year overview. `entries` are LogEntry objects from one year."""
+def _compared(entries, before):
+    """The year before in numbers, and in words how many more or fewer events this year has."""
+    difference = len(entries) - len(before)
+    year = before[0].year
+    if difference:
+        text = f"{abs(difference)} {'more' if difference > 0 else 'fewer'} than {year}"
+    else:
+        text = f"Same as {year}"
+    return {
+        "year": year,
+        "count": len(before),
+        "venue_count": len({e.display_venue for e in before if e.display_venue}),
+        "city_count": len({e.display_city.casefold() for e in before if e.display_city}),
+        "text": text,
+    }
+
+
+def _new_venues(entries, earlier):
+    """Venues of this year that are in no year before, by first visit; nothing without a year before."""
+    if not earlier:
+        return []
+    known = {e.display_venue.casefold() for e in earlier}
+    new = {}
+    for e in sorted(entries, key=_sort_key):
+        key = e.display_venue.casefold()
+        if key and key not in known:
+            new.setdefault(key, (e.display_venue, e.day))
+    return list(new.values())
+
+
+def _seen_more_than_once(entries):
+    titles = Counter(e.display_title.casefold() for e in entries)
+    names = {}
+    for e in entries:
+        names.setdefault(e.display_title.casefold(), e.display_title)
+    return [(names[key], count) for key, count in titles.most_common(5) if count > 1]
+
+
+def year_stats(entries, earlier=()):
+    """Numbers for a year overview. `entries` are LogEntry objects from one year, `earlier` those from the years before."""
     # Venues and cities count by name, so a free entry at a venue in the agenda counts with it.
     venues = Counter(e.display_venue for e in entries if e.display_venue)
     venue_links = {e.event.venue.name: e.event.venue.get_absolute_url() for e in entries if e.event}
@@ -302,6 +354,12 @@ def year_stats(entries):
     ratings = [e.rating for e in entries if e.rating]
     months = Counter(e.day.month for e in entries)
     busiest = max(months.values(), default=0)
+    weekdays = Counter(e.day.weekday() for e in entries)
+    before = [e for e in earlier if e.year == entries[0].year - 1] if entries else []
+    enough = len(entries) >= 5  # with fewer, the busiest month says nothing
+    # max() keeps the first of equals: the earliest month, and the first day from Monday.
+    top_month = max(range(1, 13), key=lambda m: months[m]) if enough else None
+    top_weekday = max(range(7), key=lambda d: weekdays[d]) if enough else None
     return {
         "count": len(entries),
         "venue_count": len(venues),
@@ -321,6 +379,12 @@ def year_stats(entries):
             }
             for m in range(1, 13)
         ],
+        "previous": _compared(entries, before) if before else None,
+        "new_venues": _new_venues(entries, earlier),
+        "ratings": sorted(Counter(ratings).items(), reverse=True) if len(ratings) >= 3 else [],
+        "repeated": _seen_more_than_once(entries),
+        "busiest_month": (calendar.month_name[top_month], months[top_month]) if enough else None,
+        "busiest_weekday": calendar.day_name[top_weekday] if enough else None,
         "first": min(entries, key=_sort_key, default=None),
         "latest": max(entries, key=_sort_key, default=None),
     }
@@ -340,7 +404,7 @@ def _year_page(request, owner, year, is_own):
             "year": year,
             "years": _years(all_entries),
             "entries": sorted(entries, key=_sort_key),
-            "stats": year_stats(entries),
+            "stats": year_stats(entries, [e for e in all_entries if e.year < year]),
             "is_own": is_own,
             "home_count": home_count,
         },

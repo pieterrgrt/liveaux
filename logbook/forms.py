@@ -74,3 +74,18 @@ class LogImportForm(forms.Form):
         if file.size > 2 * 1024 * 1024:
             raise forms.ValidationError("That file is too big. 2 MB at most.")
         return file
+
+
+class DeleteLogForm(forms.Form):
+    WORD = "delete"
+
+    # A phone would make it "Delete".
+    confirm = forms.CharField(
+        label='Type "delete" to confirm',
+        widget=forms.TextInput(attrs={"autocomplete": "off", "autocapitalize": "none", "spellcheck": "false"}),
+    )
+
+    def clean_confirm(self):
+        if self.cleaned_data["confirm"] != self.WORD:
+            raise forms.ValidationError('Type the word "delete" to empty your log.')
+        return self.WORD
