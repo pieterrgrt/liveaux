@@ -407,6 +407,8 @@ def _year_page(request, owner, year, is_own):
             "stats": year_stats(entries, [e for e in all_entries if e.year < year]),
             "is_own": is_own,
             "home_count": home_count,
+            # What the share image counts: the same for the owner as for visitors.
+            "public_count": sum(1 for e in entries if not (e.event and e.event.is_hidden)),
         },
     )
 
@@ -427,7 +429,7 @@ def year_image(request, pk, year, size):
         aux = Play.objects.filter(user=owner, played_at__year=year).count() or None
     png = shareimage.render_year(size, year, owner.public_name, len(entries), aux, shareimage.titles_for(entries))
     response = HttpResponse(png, content_type="image/png")
-    response["Cache-Control"] = "public, max-age=3600"
+    response["Cache-Control"] = "public, max-age=60"
     if request.GET.get("download"):
         response["Content-Disposition"] = f'attachment; filename="liveaux-{year}-{size}.png"'
     return response

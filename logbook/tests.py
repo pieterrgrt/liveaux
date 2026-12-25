@@ -1045,6 +1045,8 @@ class YearImageTests(TestCase):
     def test_year_page_points_the_preview_at_the_image(self):
         response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
         self.assertContains(response, f'og:image" content="http://testserver{self.url(self.fan)}"')
+        self.assertContains(response, 'og:title" content="Fan in 2025"')
+        self.assertContains(response, 'og:description" content="1 event logged on liveaux"')
         self.client.force_login(self.fan)
         response = self.client.get(reverse("logbook:my_year", args=[2025]))
         self.assertContains(response, self.url(self.fan, "story") + "?download=1")
