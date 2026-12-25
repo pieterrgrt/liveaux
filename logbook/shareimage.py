@@ -117,3 +117,47 @@ def render_year(size, year, name, live, aux, titles):
     buffer = BytesIO()
     image.save(buffer, "PNG", optimize=True)
     return buffer.getvalue()
+
+
+def render_log(size, name, live, aux, years, titles):
+    """PNG bytes for the whole log. `size` is "link" or "story"; `aux` is None when the library stays private."""
+    width, height = SIZES[size]
+    story = size == "story"
+    image = Image.new("RGB", (width, height), BACKGROUND)
+    draw = ImageDraw.Draw(image)
+    columns = [(live, "Live")] + ([(aux, "Aux")] if aux else [])
+    since = f" since {min(years)}" if years else ""
+
+    if story:
+        margin, top = 90, 150
+        inner = width - 2 * margin
+        draw.text((margin, top), "liveaux", font=_font(52, 800), fill=TEXT)
+        draw.rectangle((margin, top + 82, margin + 72, top + 88), fill=ACTION)
+        number_font = _font(190, 800, 90)
+        _numbers(draw, margin, top + 150, columns, number_font, _font(48, 500), 90)
+        name_font = _font(54, 600)
+        draw.text((margin, top + 582), _fit(draw, f"{name}{since}", name_font, inner), font=name_font, fill=MUTED)
+        line = top + 712
+        if titles:
+            draw.line((margin, line, width - margin, line), fill=LINE, width=3)
+            _titles(draw, margin, line + 40, titles[:4], _font(60, 600), 100, inner)
+        footer = _font(40, 500)
+    else:
+        margin, top = 72, 56
+        draw.text((margin, top), "liveaux", font=_font(38, 800), fill=TEXT)
+        draw.rectangle((margin, top + 62, margin + 72, top + 67), fill=ACTION)
+        number_font = _font(100, 800, 90)
+        _numbers(draw, margin, top + 150, columns, number_font, _font(30, 500), 48)
+        name_font = _font(34, 600)
+        draw.text((margin, top + 420), _fit(draw, f"{name}{since}", name_font, 560 - margin), font=name_font, fill=MUTED)
+        column = 660
+        line = top + 20 + int(number_font.size * 1.35)
+        if titles:
+            draw.line((column, line, width - margin, line), fill=LINE, width=3)
+            _titles(draw, column, line + 28, titles[:4], _font(36, 600), 56, width - margin - column)
+        footer = _font(26, 500)
+    draw.text((margin, height - 56 - footer.size) if not story else (margin, height - 90 - footer.size), "liveaux.eu", font=footer, fill=MUTED)
+
+    buffer = BytesIO()
+    image.save(buffer, "PNG", optimize=True)
+    return buffer.getvalue()

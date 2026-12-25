@@ -2,6 +2,8 @@
 
 {% block title %}{% if is_own %}My log{% else %}{{ owner.public_name }}'s log{% endif %} — liveaux{% endblock %}
 
+{% block extra_head %}{% if owner.log_is_public and public_count %}{% url 'logbook:log_image_link' owner.pk as preview %}{% with count_text=public_count|stringformat:"s" plural=public_count|pluralize %}{% include "social/_meta.html" with title=owner.public_name|add:"'s log" description=count_text|add:" event"|add:plural|add:" logged on liveaux" image=preview %}{% endwith %}{% endif %}{% endblock %}
+
 {% block content %}
 <header class="page-head">
   <h1>{% if is_own %}Where you've been{% else %}{{ owner.public_name }}{% endif %}</h1>
@@ -14,6 +16,19 @@
     {% if not is_own %}{% include "social/_share.html" with title=owner.public_name|add:"'s log" %}{% endif %}
     {% include "social/_report_link.html" with kind="profile" pk=owner.pk mine=is_own %}
   </div>
+  {% if is_own and log_count %}
+    {% if owner.log_is_public %}
+      {% if public_count %}
+        <p class="page-meta">
+          {% url 'logbook:public' owner.pk as log_url %}{% include "social/_share.html" with title=owner.public_name|add:"'s log" url=log_url %}
+          · <a href="{% url 'logbook:log_image_story' owner.pk %}?download=1">Save as story image</a>
+          · <a href="{% url 'logbook:log_image_link' owner.pk %}?download=1">Save as link image</a>
+        </p>
+      {% endif %}
+    {% else %}
+      <p class="page-meta">To share your log, <a href="{% url 'accounts:settings' %}">make your log public</a>.</p>
+    {% endif %}
+  {% endif %}
 </header>
 
 {% if is_own and total > 1 %}<p class="page-meta"><a href="{{ sort_url }}">{% if oldest_first %}Newest first{% else %}Oldest first{% endif %}</a></p>{% endif %}

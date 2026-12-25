@@ -746,6 +746,18 @@ class YearTests(TestCase):
         self.assertIsNone(response.context["home_count"])
         self.assertNotContains(response, "at home")
 
+    def test_public_year_shows_home_check_ins_with_public_library(self):
+        item = Item.objects.create(media_type=MediaType.GAME, title="Hades", created_by=self.fan)
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 2, 1, 20))
+        self.fan.log_is_public = True
+        self.fan.library_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
+        self.assertEqual(response.context["home_count"], 1)
+        self.assertContains(response, "1 check-in at home")
+        self.assertContains(response, f'href="{reverse("library:public", args=[self.fan.pk])}"')
+
 
 class LogFilterTests(TestCase):
     @classmethod
@@ -1055,5 +1067,95 @@ class YearImageTests(TestCase):
         self.client.force_login(self.shy)
         response = self.client.get(reverse("logbook:my_year", args=[2025]))
         self.assertNotContains(response, "story.png")
+        self.assertNotContains(response, "og:image")
+        self.assertContains(response, "make your log public")
+
+
+class LogImageTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("fan@example.com", "pw", display_name="Fan", log_is_public=True)
+        cls.shy = User.objects.create_user("shy@example.com", "pw", display_name="Shy")
+        cls.empty = User.objects.create_user("empty@example.com", "pw", display_name="Empty", log_is_public=True)
+        venue = Venue.objects.create(name="SO36", city=City.objects.create(name="Berlin", slug="berlin"))
+        first = Event.objects.create(category=music(), title="Secret show", venue=venue, starts_at=local(2024, 3, 1, 20))
+        LogEntry.objects.create(user=cls.fan, event=first, rating=9)
+        LogEntry.objects.create(user=cls.shy, event=first)
+        later = Event.objects.create(category=music(), title="Later show", venue=venue, starts_at=local(2025, 4, 1, 20))
+        LogEntry.objects.create(user=cls.fan, event=later, rating=7)
+        hidden = Event.objects.create(
+            category=music(), title="Hidden show", venue=venue, starts_at=local(2025, 5, 1, 20), is_hidden=True
+        )
+        LogEntry.objects.create(user=cls.fan, event=hidden)
+
+    def setUp(self):
+        self.fan.refresh_from_db()
+
+    def url(self, owner, size="link"):
+        return reverse(f"logbook:log_image_{size}", args=[owner.pk])
+
+    def test_public_log_gives_png_in_both_sizes(self):
+        for size, expected in (("link", (1200, 630)), ("story", (1080, 1920))):
+            response = self.client.get(self.url(self.fan, size))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "image/png")
+            self.assertIn("public", response["Cache-Control"])
+            image = Image.open(io.BytesIO(response.content))
+            self.assertEqual(image.size, expected)
+
+    def test_private_log_gives_nothing_even_to_its_owner(self):
+        self.assertEqual(self.client.get(self.url(self.shy)).status_code, 404)
+        self.client.force_login(self.shy)
+        self.assertEqual(self.client.get(self.url(self.shy, "story")).status_code, 404)
+
+    def test_log_without_entries_is_404(self):
+        self.assertEqual(self.client.get(self.url(self.empty)).status_code, 404)
+
+    def test_download_asks_for_a_file(self):
+        response = self.client.get(self.url(self.fan) + "?download=1")
+        self.assertIn("attachment", response["Content-Disposition"])
+
+    def test_hidden_events_stay_out_of_numbers_and_titles(self):
+        from unittest import mock
+
+        with mock.patch("logbook.views.shareimage.render_log", return_value=b"x") as render:
+            self.client.get(self.url(self.fan))
+        size, name, live, aux, years, titles = render.call_args.args
+        self.assertEqual((size, name, live, aux), ("link", "Fan", 2, None))
+        self.assertEqual(years, [2025, 2024])
+        self.assertEqual(titles, ["Secret show", "Later show"])
+        self.assertNotIn("Hidden show", titles)
+
+    def test_aux_only_with_public_library(self):
+        from unittest import mock
+
+        item = Item.objects.create(media_type=MediaType.MOVIE, title="Film")
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 6, 1, 20))
+        with mock.patch("logbook.views.shareimage.render_log", return_value=b"x") as render:
+            self.client.get(self.url(self.fan))
+            self.assertIsNone(render.call_args.args[3])
+            self.fan.library_is_public = True
+            self.fan.save()
+            self.client.get(self.url(self.fan))
+            self.assertEqual(render.call_args.args[3], 1)
+
+    def test_log_page_points_preview_and_actions_at_the_image(self):
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]))
+        self.assertContains(response, f'og:image" content="http://testserver{self.url(self.fan)}"')
+        self.assertContains(response, 'og:description" content="2 events logged on liveaux"')
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:mine"))
+        self.assertContains(response, f'og:image" content="http://testserver{self.url(self.fan)}"')
+        self.assertContains(response, self.url(self.fan, "story") + "?download=1")
+        self.assertContains(response, self.url(self.fan, "link") + "?download=1")
+        self.assertContains(response, "Save as story image")
+        self.assertContains(response, "Save as link image")
+        self.assertContains(response, "data-share-url")
+
+    def test_own_private_log_has_no_image_links(self):
+        self.client.force_login(self.shy)
+        response = self.client.get(reverse("logbook:mine"))
+        self.assertNotContains(response, "log-story.png")
+        self.assertNotContains(response, "log-link.png")
         self.assertNotContains(response, "og:image")
         self.assertContains(response, "make your log public")
