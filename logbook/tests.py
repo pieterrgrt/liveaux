@@ -746,6 +746,18 @@ class YearTests(TestCase):
         self.assertIsNone(response.context["home_count"])
         self.assertNotContains(response, "at home")
 
+    def test_public_year_shows_home_check_ins_with_public_library(self):
+        item = Item.objects.create(media_type=MediaType.GAME, title="Hades", created_by=self.fan)
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 2, 1, 20))
+        self.fan.log_is_public = True
+        self.fan.library_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
+        self.assertEqual(response.context["home_count"], 1)
+        self.assertContains(response, "1 check-in at home")
+        self.assertContains(response, f'href="{reverse("library:public", args=[self.fan.pk])}"')
+
 
 class LogFilterTests(TestCase):
     @classmethod

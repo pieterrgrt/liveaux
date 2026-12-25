@@ -395,7 +395,9 @@ def _year_page(request, owner, year, is_own):
     entries = [e for e in all_entries if e.year == year]
     if not entries and not is_own:
         raise Http404
-    home_count = Play.objects.filter(user=owner, played_at__year=year).count() if is_own else None
+    home_count = None
+    if is_own or owner.library_is_public:
+        home_count = Play.objects.filter(user=owner, played_at__year=year).count()
     return render(
         request,
         "logbook/year.html",
