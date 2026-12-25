@@ -3,6 +3,7 @@ import io
 from datetime import date, datetime, timedelta
 from urllib.parse import quote, urlencode
 
+from PIL import Image
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
@@ -981,3 +982,76 @@ class YearComparedTests(TestCase):
         self.assertNotContains(response, "Secret cellar")
         self.assertNotContains(response, "export.csv")
         self.assertEqual(response.context["stats"]["ratings"], [(8, 3)])
+
+
+class YearImageTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("fan@example.com", "pw", display_name="Fan", log_is_public=True)
+        cls.shy = User.objects.create_user("shy@example.com", "pw", display_name="Shy")
+        venue = Venue.objects.create(name="SO36", city=City.objects.create(name="Berlin", slug="berlin"))
+        for owner in (cls.fan, cls.shy):
+            event = Event.objects.create(category=music(), title="Secret show", venue=venue, starts_at=local(2025, 3, 1, 20))
+            LogEntry.objects.create(user=owner, event=event, rating=9)
+        hidden = Event.objects.create(
+            category=music(), title="Hidden show", venue=venue, starts_at=local(2025, 4, 1, 20), is_hidden=True
+        )
+        LogEntry.objects.create(user=cls.fan, event=hidden)
+
+    def url(self, owner, size="link", year=2025):
+        return reverse(f"logbook:year_image_{size}", args=[owner.pk, year])
+
+    def test_public_year_gives_png_in_both_sizes(self):
+        for size, expected in (("link", (1200, 630)), ("story", (1080, 1920))):
+            response = self.client.get(self.url(self.fan, size))
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "image/png")
+            image = Image.open(io.BytesIO(response.content))
+            self.assertEqual(image.size, expected)
+
+    def test_private_log_gives_nothing_even_to_its_owner(self):
+        self.assertEqual(self.client.get(self.url(self.shy)).status_code, 404)
+        self.client.force_login(self.shy)
+        self.assertEqual(self.client.get(self.url(self.shy, "story")).status_code, 404)
+
+    def test_year_without_entries_is_404(self):
+        self.assertEqual(self.client.get(self.url(self.fan, year=2019)).status_code, 404)
+
+    def test_download_asks_for_a_file(self):
+        response = self.client.get(self.url(self.fan) + "?download=1")
+        self.assertIn("attachment", response["Content-Disposition"])
+
+    def test_titles_leave_out_hidden_events_and_unknown_characters(self):
+        from . import shareimage
+
+        entries = list(self.fan.log_entries.exclude(event__is_hidden=True))
+        self.assertEqual(shareimage.titles_for(entries), ["Secret show"])
+        entry = LogEntry(user=self.fan, title="Boiler 日本", date=date(2025, 5, 1))
+        self.assertEqual(shareimage.titles_for([entry]), ["Boiler"])
+
+    def test_aux_only_with_public_library(self):
+        from unittest import mock
+
+        item = Item.objects.create(media_type=MediaType.MOVIE, title="Film")
+        Play.objects.create(user=self.fan, item=item, played_at=local(2025, 6, 1, 20))
+        with mock.patch("logbook.views.shareimage.render_year", return_value=b"x") as render:
+            self.client.get(self.url(self.fan))
+            self.assertIsNone(render.call_args.args[4])
+            self.fan.library_is_public = True
+            self.fan.save()
+            self.client.get(self.url(self.fan))
+            self.assertEqual(render.call_args.args[4], 1)
+
+    def test_year_page_points_the_preview_at_the_image(self):
+        response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
+        self.assertContains(response, f'og:image" content="http://testserver{self.url(self.fan)}"')
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertContains(response, self.url(self.fan, "story") + "?download=1")
+
+    def test_own_private_year_has_no_image_links(self):
+        self.client.force_login(self.shy)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertNotContains(response, "story.png")
+        self.assertNotContains(response, "og:image")
+        self.assertContains(response, "make your log public")

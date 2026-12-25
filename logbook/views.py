@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 from events.models import Event
 from library.models import Play
 
-from . import exports, imports
+from . import exports, imports, shareimage
 from .forms import DeleteLogForm, FreeLogEntryForm, LogEntryForm, LogImportForm
 from .models import LogEntry
 
@@ -414,6 +414,23 @@ def _year_page(request, owner, year, is_own):
 @login_required
 def my_year(request, year):
     return _year_page(request, request.user, year, is_own=True)
+
+
+def year_image(request, pk, year, size):
+    """The picture of a public year, for link previews and stories. 404 unless the owner made the log public."""
+    owner = _public_owner(pk)
+    entries = [e for e in _entries(owner, is_own=False) if e.year == year]
+    if not entries:
+        raise Http404
+    aux = None
+    if owner.library_is_public:
+        aux = Play.objects.filter(user=owner, played_at__year=year).count() or None
+    png = shareimage.render_year(size, year, owner.public_name, len(entries), aux, shareimage.titles_for(entries))
+    response = HttpResponse(png, content_type="image/png")
+    response["Cache-Control"] = "public, max-age=3600"
+    if request.GET.get("download"):
+        response["Content-Disposition"] = f'attachment; filename="liveaux-{year}-{size}.png"'
+    return response
 
 
 def public_year(request, pk, year):
