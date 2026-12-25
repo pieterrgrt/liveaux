@@ -248,6 +248,8 @@ def _log_page(request, owner, is_own):
         "next_url": _page_url(params, pagina=page + 1) if page < page_count else "",
         "page": page,
         "page_count": page_count,
+        "log_count": len(all_entries),
+        "public_count": sum(1 for e in all_entries if not (e.event and e.event.is_hidden)),
     }
     if is_own:
         def chips(options, key, active):
@@ -434,6 +436,30 @@ def year_image(request, pk, year, size):
     response["Cache-Control"] = "public, max-age=60"
     if request.GET.get("download"):
         response["Content-Disposition"] = f'attachment; filename="liveaux-{year}-{size}.png"'
+    return response
+
+
+def log_image(request, pk, size):
+    """The picture of a whole public log, for link previews and stories. 404 unless the owner made the log public."""
+    owner = _public_owner(pk)
+    entries = _entries(owner, is_own=False)
+    if not entries:
+        raise Http404
+    aux = None
+    if owner.library_is_public:
+        aux = Play.objects.filter(user=owner).count() or None
+    png = shareimage.render_log(
+        size,
+        owner.public_name,
+        len(entries),
+        aux,
+        _years(entries),
+        shareimage.titles_for(entries),
+    )
+    response = HttpResponse(png, content_type="image/png")
+    response["Cache-Control"] = "public, max-age=60"
+    if request.GET.get("download"):
+        response["Content-Disposition"] = f'attachment; filename="liveaux-log-{size}.png"'
     return response
 
 
