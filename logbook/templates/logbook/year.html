@@ -2,6 +2,8 @@
 
 {% block title %}{{ year }} in review — liveaux{% endblock %}
 
+{% block extra_head %}{% if owner.log_is_public and public_count %}{% url 'logbook:year_image_link' owner.pk year as preview %}{% with year_text=year|stringformat:"s" count_text=public_count|stringformat:"s" plural=public_count|pluralize %}{% include "social/_meta.html" with title=owner.public_name|add:" in "|add:year_text description=count_text|add:" event"|add:plural|add:" logged on liveaux" image=preview %}{% endwith %}{% endif %}{% endblock %}
+
 {% block content %}
 <a class="back" href="{% if is_own %}{% url 'logbook:mine' %}{% else %}{% url 'logbook:public' owner.pk %}{% endif %}">{% if is_own %}Your log{% else %}{{ owner.public_name }}{% endif %}</a>
 
@@ -16,6 +18,17 @@
     <p class="page-meta">Most often on a {{ stats.busiest_weekday }}</p>
   {% endif %}
   {% if is_own and stats.count %}<p class="page-meta"><a href="{% url 'logbook:export_csv' %}?jaar={{ year }}">Download {{ year }} as CSV</a></p>{% endif %}
+  {% if is_own and stats.count %}
+    {% if owner.log_is_public %}
+      <p class="page-meta">
+        {% url 'logbook:public_year' owner.pk year as year_url %}{% include "social/_share.html" with title=owner.public_name|add:" on liveaux" url=year_url %}
+        · <a href="{% url 'logbook:year_image_story' owner.pk year %}?download=1">Save as story image</a>
+        · <a href="{% url 'logbook:year_image_link' owner.pk year %}?download=1">Save as link image</a>
+      </p>
+    {% else %}
+      <p class="page-meta">To share this year, <a href="{% url 'accounts:settings' %}">make your log public</a>.</p>
+    {% endif %}
+  {% endif %}
 </header>
 
 {% if years|length > 1 %}

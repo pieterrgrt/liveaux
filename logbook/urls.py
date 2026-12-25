@@ -16,4 +16,6 @@ urlpatterns = [
     path("me/log/entries/<int:pk>/delete/", views.delete, name="delete"),
     path("people/<int:pk>/", views.public, name="public"),
     path("people/<int:pk>/<int:year>/", views.public_year, name="public_year"),
+    path("people/<int:pk>/<int:year>/link.png", views.year_image, {"size": "link"}, name="year_image_link"),
+    path("people/<int:pk>/<int:year>/story.png", views.year_image, {"size": "story"}, name="year_image_story"),
 ]
