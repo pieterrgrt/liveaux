@@ -12,6 +12,7 @@
     {% if is_own %}<a class="button" href="{% url 'logbook:add' %}">Add something that isn't in the agenda</a>{% endif %}
     <a class="link-button" href="{% url 'social:person' owner.pk %}">Reviews{% if not is_own %} by {{ owner.public_name }}{% endif %}</a>
     {% if is_own and entries %}<a class="link-button" href="{% url 'logbook:export_csv' %}">Download as CSV</a>{% endif %}
+    {% if is_own and entries %}{% if selecting %}<a class="link-button" href="{{ cancel_url }}">Done selecting</a>{% else %}<a class="link-button" href="{{ select_url }}">Select</a>{% endif %}{% endif %}
     {% if is_own %}<a class="link-button" href="{% url 'logbook:import' %}">Import from CSV</a>{% endif %}
     {% if not is_own %}{% include "social/_share.html" with title=owner.public_name|add:"'s log" %}{% endif %}
     {% include "social/_report_link.html" with kind="profile" pk=owner.pk mine=is_own %}
@@ -72,6 +73,37 @@
   </nav>
 {% endif %}
 
+{% if selecting %}
+<form class="bulk-form" method="post" action="{% url 'logbook:bulk' %}{{ return_query }}">
+  {% csrf_token %}
+  <div class="form bulk-controls">
+    <div class="bulk-action">
+      <label for="bulk-category">Kind</label>
+      <div class="bulk-line">
+        <select id="bulk-category" name="category">
+          <option value="">—</option>
+          {% for category in bulk_categories %}<option value="{{ category.pk }}">{{ category.name }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="button button-small" name="action" value="category">Set kind</button>
+      </div>
+    </div>
+    <div class="bulk-action">
+      <label for="bulk-venue">Venue and city</label>
+      <div class="bulk-place">
+        <input id="bulk-venue" type="text" name="venue_name" list="venue-suggestions" autocomplete="off" aria-label="Venue" placeholder="Venue">
+        <input id="bulk-city" type="text" name="city_name" list="city-suggestions" autocomplete="off" aria-label="City" placeholder="City">
+        <button type="submit" class="button button-small" name="action" value="place">Set venue and city</button>
+      </div>
+    </div>
+    <p class="help">Leave a field empty to keep it as it is. Kind, venue and city change on entries you added yourself; entries from the agenda take them from the event.</p>
+    <div class="form-actions">
+      <button type="submit" class="button button-danger" name="action" value="delete">Delete selected</button>
+    </div>
+  </div>
+  <datalist id="venue-suggestions">{% for name in suggestions.venues %}<option value="{{ name }}">{% endfor %}</datalist>
+  <datalist id="city-suggestions">{% for name in suggestions.cities %}<option value="{{ name }}">{% endfor %}</datalist>
+{% endif %}
+
 {% regroup entries by year as by_year %}
 {% for group in by_year %}
   <section class="month">
@@ -91,6 +123,7 @@
     </p>
   {% endif %}
 {% endfor %}
+{% if selecting %}</form>{% endif %}
 
 {% if prev_url or next_url %}
   <p class="actions">

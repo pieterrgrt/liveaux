@@ -20,6 +20,6 @@
   </div>
   <div class="row-end">
     {% if entry.rating %}<span class="rating">{{ entry.rating }}<span>/10</span></span>{% endif %}
-    {% if is_own %}<a class="link-button" href="{{ entry.get_edit_url }}">Edit</a>{% elif entry.event %}{% endif %}
+    {% if selecting %}<label class="row-select"><input type="checkbox" name="ids" value="{{ entry.pk }}" aria-label="Select {{ entry.display_title }}"></label>{% elif is_own %}<a class="link-button" href="{{ entry.get_edit_url }}">Edit</a>{% elif entry.event %}{% endif %}
   </div>
 </li>

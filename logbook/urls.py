@@ -11,6 +11,7 @@ urlpatterns = [
     path("me/log/add/", views.add, name="add"),
     path("me/log/import/", views.import_view, name="import"),
     path("me/log/delete-all/", views.delete_all, name="delete_all"),
+    path("me/log/bulk/", views.bulk, name="bulk"),
     path("me/log/<int:year>/", views.my_year, name="my_year"),
     path("me/log/entries/<int:pk>/", views.edit, name="edit"),
     path("me/log/entries/<int:pk>/delete/", views.delete, name="delete"),

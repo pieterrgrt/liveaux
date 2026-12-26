@@ -13,11 +13,11 @@ from django.utils import timezone
 from django.utils.crypto import get_random_string
 from django.views.decorators.http import require_POST
 
-from events.models import Event
+from events.models import Category, Event
 from library.models import Play
 
 from . import exports, imports, shareimage
-from .forms import DeleteLogForm, FreeLogEntryForm, LogEntryForm, LogImportForm
+from .forms import BulkLogForm, DeleteLogForm, FreeLogEntryForm, LogEntryForm, LogImportForm, suggestions_for
 from .models import LogEntry
 
 IMPORT_PROBLEMS = 20  # skipped rows shown before an import
@@ -148,6 +148,78 @@ def delete(request, pk):
     return redirect("logbook:mine")
 
 
+def _bulk_params(request):
+    """The filters and page of the log, so a bulk action returns to the same view."""
+    params = {}
+    for key in ("q", "soort", "stad", "jaar", "vanaf", "volgorde", "pagina"):
+        value = request.GET.get(key, "").strip()[:100]
+        if value:
+            params[key] = value
+    return params
+
+
+def _selected_ids(request):
+    ids = []
+    for raw in request.POST.getlist("ids"):
+        try:
+            pk = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if pk not in ids:
+            ids.append(pk)
+    return ids
+
+
+def _count_message(count, rest):
+    return f"{count} {'entry' if count == 1 else 'entries'} {rest}"
+
+
+@require_POST
+@login_required
+def bulk(request):
+    """Change the kind or place of selected entries, or remove them after a confirmation."""
+    query = _page_url(_bulk_params(request))
+    return_query = "" if query == "?" else query
+    back_url = f"{reverse('logbook:mine')}{return_query}"
+    form = BulkLogForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, str(next(iter(form.errors.values()))[0]))
+        return redirect(back_url)
+    action = form.cleaned_data["action"]
+    selected = LogEntry.objects.filter(user=request.user, pk__in=_selected_ids(request))
+    if action == "delete":
+        if request.POST.get("confirm") != "1":
+            entries = list(selected)
+            if not entries:
+                messages.error(request, "No entries selected.")
+                return redirect(back_url)
+            context = {
+                "entries": entries,
+                "count": len(entries),
+                "ids": [entry.pk for entry in entries],
+                "back_url": back_url,
+                "return_query": return_query,
+            }
+            return render(request, "logbook/bulk_delete.html", context)
+        count = selected.count()
+        selected.delete()
+        messages.success(request, _count_message(count, "removed from your log."))
+        return redirect(back_url)
+    # Kind, venue and city belong to entries you added yourself; agenda entries take them from the event.
+    free = selected.filter(event__isnull=True)
+    updates = {"updated_at": timezone.now()}
+    if action == "category":
+        updates["category"] = form.cleaned_data["category"]
+    else:
+        if form.cleaned_data["venue_name"]:
+            updates["venue_name"] = form.cleaned_data["venue_name"]
+        if form.cleaned_data["city_name"]:
+            updates["city_name"] = form.cleaned_data["city_name"]
+    count = free.update(**updates)
+    messages.success(request, _count_message(count, "changed."))
+    return redirect(back_url)
+
+
 @login_required
 def delete_all(request):
     """Empty the log. Check-ins, lists, reviews and the account stay."""
@@ -231,8 +303,13 @@ def _log_page(request, owner, is_own):
         page = 1
     page = min(max(page, 1), page_count)
     entries = entries[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
+    selecting = is_own and request.GET.get("select") == "1" and bool(entries)
 
     params = {"q": q, "soort": soort, "stad": stad, "jaar": jaar, "vanaf": vanaf, "volgorde": "oud" if oldest_first else ""}
+    page_params = {**params, "pagina": page if page > 1 else None}
+    return_query = _page_url(page_params)
+    if return_query == "?":
+        return_query = ""
     filtering = bool(soort or stad or jaar or vanaf)
     context = {
         "owner": owner,
@@ -248,6 +325,8 @@ def _log_page(request, owner, is_own):
         "next_url": _page_url(params, pagina=page + 1) if page < page_count else "",
         "page": page,
         "page_count": page_count,
+        "selecting": selecting,
+        "return_query": return_query,
         "log_count": len(all_entries),
         "public_count": sum(1 for e in all_entries if not (e.event and e.event.is_hidden)),
     }
@@ -263,7 +342,12 @@ def _log_page(request, owner, is_own):
         context["category_chips"] = chips(category_options, "soort", soort) if len(category_options) > 1 else []
         context["city_chips"] = chips(city_options, "stad", stad) if len(city_options) > 1 else []
         context["clear_url"] = _page_url({"q": q, "volgorde": params["volgorde"]})
-        if not q and not filtering and page == 1:
+        context["select_url"] = _page_url(params, select="1", pagina=page if page > 1 else None)
+        context["cancel_url"] = return_query or reverse("logbook:mine")
+        if selecting:
+            context["bulk_categories"] = Category.objects.order_by("name")
+            context["suggestions"] = suggestions_for(owner.pk)
+        if not q and not filtering and page == 1 and not selecting:
             today = timezone.localdate()
             context["on_this_day"] = [
                 e
