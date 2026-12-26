@@ -1,7 +1,8 @@
 """Import free log entries from a CSV file, in two steps: read the file into a plan, then save the plan.
 
-Same columns as the log's own export: date, title, category, venue, city, rating, note, link.
-Only date and title are required; unknown columns are ignored. A link that isn't https is left out.
+Same columns as the log's own export: date, date_end, title, category, venue, city, rating, note, link.
+Only date and title are required; unknown columns are ignored. A file without date_end still imports.
+A link that isn't https is left out.
 """
 
 import csv
@@ -17,7 +18,7 @@ from django.utils import timezone
 
 from events.models import Category
 
-from .models import LogEntry, validate_link
+from .models import MAX_DATE_END_DAYS, LogEntry, validate_link
 
 MAX_ROWS = 5000
 DELIMITERS = ",;\t"
@@ -138,6 +139,18 @@ def parse_csv(user, uploaded):
         written_date = _clean(cell("date"), 40)
         day = _day(written_date)
         title = _clean_field("title", cell("title"))
+        written_end = _clean(cell("date_end"), 40)
+        end = _day(written_end) if written_end else None
+        end_problem = ""
+        if written_end and end is None:
+            end_problem = "end date not recognised"
+        elif end is not None and day is not None:
+            if end < day:
+                end_problem = "end date is before the date"
+            elif end > today:
+                end_problem = "end date is in the future"
+            elif (end - day).days > MAX_DATE_END_DAYS:
+                end_problem = "end date is more than 14 days after the date"
         key = (day, title.casefold())
         if day is None:
             status, reason = INVALID, "date not recognised" if written_date else "no date"
@@ -145,6 +158,8 @@ def parse_csv(user, uploaded):
             status, reason = INVALID, "date is in the future"
         elif not title:
             status, reason = INVALID, "no title"
+        elif end_problem:
+            status, reason = INVALID, end_problem
         elif key in logged:
             status, reason = DUPLICATE, "already in your log"
         elif key in in_file:
@@ -156,6 +171,7 @@ def parse_csv(user, uploaded):
             {
                 "number": number,
                 "date": day.isoformat() if day else written_date,
+                "date_end": end.isoformat() if end else "",
                 "title": title,
                 "category": categories.get(cell("category").strip().casefold(), ""),
                 "venue": _clean_field("venue_name", cell("venue")),
@@ -184,6 +200,7 @@ def save_plan(user, plan):
             day = date.fromisoformat(row["date"])
             if (day, row["title"].casefold()) in logged:
                 continue
+            written_end = row.get("date_end", "")
             entries.append(
                 LogEntry(
                     user=user,
@@ -192,6 +209,7 @@ def save_plan(user, plan):
                     venue_name=row["venue"],
                     city_name=row["city"],
                     date=day,
+                    date_end=date.fromisoformat(written_end) if written_end else None,
                     rating=row["rating"],
                     note=row["note"],
                     link=row.get("link", ""),

@@ -16,7 +16,7 @@
   {% else %}
     <h1>{{ entry.title }}</h1>
     <p class="page-meta">You were there</p>
-    <p class="page-meta">{% if entry.venue_name %}{{ entry.venue_name }} · {% endif %}{{ entry.date|date:"l j F Y" }}</p>
+    <p class="page-meta">{% if entry.venue_name %}{{ entry.venue_name }} · {% endif %}{% if entry.date_range %}{{ entry.date_range }}{% else %}{{ entry.date|date:"l j F Y" }}{% endif %}</p>
   {% endif %}
 </header>
 

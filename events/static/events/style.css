@@ -797,6 +797,13 @@ a.chip:hover {
   font-size: var(--small);
 }
 
+.row-date .range {
+  color: var(--muted);
+  font-size: var(--small);
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
 .row-date .weekday:first-child {
   margin: 0 0 6px;
 }
