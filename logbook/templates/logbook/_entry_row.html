@@ -1,7 +1,11 @@
 <li class="row">
   <div class="row-date">
-    <span class="day">{{ entry.day|date:"d" }}</span>
-    <span class="weekday">{{ entry.day|date:"M" }}</span>
+    {% if entry.display_dates %}
+      <span class="weekday">{{ entry.display_dates }}</span>
+    {% else %}
+      <span class="day">{{ entry.day|date:"d" }}</span>
+      <span class="weekday">{{ entry.day|date:"M" }}</span>
+    {% endif %}
   </div>
   <div class="row-main">
     {% if entry.event %}

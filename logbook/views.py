@@ -18,7 +18,7 @@ from library.models import Play
 
 from . import exports, imports, shareimage
 from .forms import DeleteLogForm, FreeLogEntryForm, LogEntryForm, LogImportForm
-from .models import LogEntry
+from .models import MAX_DATE_END_DAYS, LogEntry
 
 IMPORT_PROBLEMS = 20  # skipped rows shown before an import
 
@@ -80,12 +80,24 @@ def add(request):
         parsed_date = _valid_past_date(request.GET.get("date", ""))
         if parsed_date:
             initial["date"] = parsed_date
+            parsed_end = _valid_past_date(request.GET.get("date_end", ""))
+            if (
+                parsed_end
+                and parsed_end >= parsed_date
+                and (parsed_end - parsed_date).days <= MAX_DATE_END_DAYS
+            ):
+                initial["date_end"] = parsed_end
     form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user), initial=initial)
     if request.method == "POST" and form.is_valid():
         entry = form.save()
         messages.success(request, f"{entry.title} is in your log.")
         if request.POST.get("another"):
-            params = {"date": entry.date.isoformat(), "venue": entry.venue_name, "city": entry.city_name}
+            params = {
+                "date": entry.date.isoformat(),
+                "date_end": entry.date_end.isoformat() if entry.date_end else "",
+                "venue": entry.venue_name,
+                "city": entry.city_name,
+            }
             query = urlencode({key: value for key, value in params.items() if value})
             return redirect(f"{reverse('logbook:add')}?{query}")
         return redirect("logbook:mine")
