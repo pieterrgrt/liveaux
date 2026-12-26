@@ -104,6 +104,67 @@ class LogbookTests(TestCase):
         self.client.post(reverse("logbook:add"), {"title": "Zonder soort", "category": "", "date": yesterday.isoformat()})
         self.assertIsNone(LogEntry.objects.get(title="Zonder soort").category)
 
+    def test_multiday_form_saves_end_date(self):
+        start = timezone.localdate() - timedelta(days=14)
+        end = start + timedelta(days=3)
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Festival", "date": start.isoformat(), "date_end": end.isoformat(), "rating": "9", "note": ""},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.date, entry.date_end), (start, end))
+        self.assertEqual(entry.display_dates, f"{start.day}–{end.day} {start.strftime('%b')} {start.year}")
+
+    def test_multiday_form_validation(self):
+        today = timezone.localdate()
+        start = today - timedelta(days=20)
+        cases = [
+            ("before start", start.isoformat(), (start - timedelta(days=1)).isoformat()),
+            ("more than 14 days", start.isoformat(), (start + timedelta(days=15)).isoformat()),
+            ("in the future", today.isoformat(), (today + timedelta(days=1)).isoformat()),
+            ("without a date", "", today.isoformat()),
+        ]
+        for name, start_value, end_value in cases:
+            with self.subTest(name=name):
+                data = {"title": "Festival", "date_end": end_value}
+                if start_value:
+                    data["date"] = start_value
+                response = self.client.post(reverse("logbook:add"), data)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("date_end", response.context["form"].errors)
+        self.assertFalse(LogEntry.objects.exists())
+
+    def test_multiday_display_in_log_and_year(self):
+        entry = LogEntry.objects.create(
+            user=self.fan, title="Festival", date=date(2026, 8, 12), date_end=date(2026, 8, 14)
+        )
+        for url in (reverse("logbook:mine"), reverse("logbook:my_year", args=[2026])):
+            response = self.client.get(url)
+            self.assertContains(response, "12–14 Aug 2026")
+        entry.date, entry.date_end = date(2026, 8, 30), date(2026, 9, 2)
+        entry.save()
+        self.assertEqual(entry.display_dates, "30 Aug – 2 Sep 2026")
+        single = LogEntry.objects.create(user=self.fan, title="One night", date=date(2026, 8, 12))
+        self.assertIsNone(single.display_dates)
+        self.assertContains(self.client.get(reverse("logbook:mine")), '<span class="day">12</span>')
+
+    def test_add_prefills_valid_end_date(self):
+        start = timezone.localdate() - timedelta(days=10)
+        end = start + timedelta(days=2)
+        form = self.client.get(
+            reverse("logbook:add"), {"date": start.isoformat(), "date_end": end.isoformat()}
+        ).context["form"]
+        self.assertEqual((form["date"].value(), form["date_end"].value()), (start, end))
+        for value in (
+            (start - timedelta(days=1)).isoformat(),
+            (start + timedelta(days=15)).isoformat(),
+            (timezone.localdate() + timedelta(days=1)).isoformat(),
+            "not-a-date",
+        ):
+            form = self.client.get(reverse("logbook:add"), {"date": start.isoformat(), "date_end": value}).context["form"]
+            self.assertIsNone(form["date_end"].value(), value)
+
     def test_export_csv(self):
         LogEntry.objects.create(user=self.fan, event=self.past, rating=8, note="Loud")
         LogEntry.objects.create(
@@ -112,6 +173,7 @@ class LogbookTests(TestCase):
             venue_name="Kneipe Eck",
             city_name="Leipzig",
             date=timezone.localdate() - timedelta(days=5),
+            date_end=timezone.localdate() - timedelta(days=3),
             rating=7,
             note="Free",
         )
@@ -119,9 +181,11 @@ class LogbookTests(TestCase):
         self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
         self.assertEqual(response["Content-Disposition"], 'attachment; filename="liveaux-log.csv"')
         rows = list(csv.DictReader(io.StringIO(response.content.decode())))
-        self.assertEqual(list(rows[0].keys()), ["date", "title", "category", "venue", "city", "rating", "note"])
+        self.assertEqual(list(rows[0].keys()), ["date", "date_end", "title", "category", "venue", "city", "rating", "note"])
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["title"], "Friend's band")
+        self.assertEqual(rows[0]["date_end"], (timezone.localdate() - timedelta(days=3)).isoformat())
+        self.assertEqual(rows[1]["date_end"], "")
         self.assertEqual(rows[0]["category"], "")
         self.assertEqual((rows[0]["venue"], rows[0]["city"], rows[0]["rating"]), ("Kneipe Eck", "Leipzig", "7"))
         self.assertEqual(rows[1]["title"], "Punk Night")
@@ -565,6 +629,34 @@ class ImportTests(TestCase):
                 entry = LogEntry.objects.get()
                 self.assertEqual((entry.title, entry.city_name, entry.note), ("Night, day; dawn", "Berlin", 'Said "hi"'))
 
+    def test_old_csv_without_date_end_still_imports(self):
+        self.upload("date,title,rating\n2025-03-01,Old file,8\n")
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.title, entry.date_end), ("Old file", None))
+
+    def test_date_end_column_import(self):
+        today = timezone.localdate()
+        tomorrow = today + timedelta(days=1)
+        checked = self.check(
+            "date,title,date_end\n"
+            "2025-03-01,Festival,2025-03-04\n"
+            "2025-03-05,Open ended,\n"
+            "2025-03-05,Backwards,2025-03-04\n"
+            "2025-03-06,Too long,2025-03-21\n"
+            "2025-03-07,Bad end,soon\n"
+            f"{today.isoformat()},Future end,{tomorrow.isoformat()}\n"
+        )
+        rows = {row["title"]: (row["status"], row["reason"]) for row in checked.context["plan"].rows}
+        self.assertEqual(rows["Festival"], ("new", ""))
+        self.assertEqual(rows["Open ended"], ("new", ""))
+        self.assertEqual(rows["Backwards"], ("invalid", "end date is before the date"))
+        self.assertEqual(rows["Too long"], ("invalid", "end date is more than 14 days after the date"))
+        self.assertEqual(rows["Bad end"], ("invalid", "end date not recognised"))
+        self.assertEqual(rows["Future end"], ("invalid", "end date is in the future"))
+        self.confirm(checked)
+        entries = {entry.title: entry.date_end for entry in self.fan.log_entries.all()}
+        self.assertEqual(entries, {"Festival": date(2025, 3, 4), "Open ended": None})
+
     def test_date_notations(self):
         self.upload("date;title\n2025-03-04;A\n04-03-2025;B\n04.03.2025;C\n4/3/2025;D\n")
         self.assertEqual(
@@ -586,7 +678,7 @@ class ImportTests(TestCase):
         LogEntry.objects.create(user=self.fan, event=event, rating=9)
         LogEntry.objects.create(
             user=self.fan, title="Friend's Band; live", category=music(), venue_name="Kitchen", city_name="Köln",
-            date=datetime(2025, 4, 2).date(), rating=7, note='Loud, "very"\nlate',
+            date=datetime(2025, 4, 2).date(), date_end=datetime(2025, 4, 4).date(), rating=7, note='Loud, "very"\nlate',
         )
         url = reverse("logbook:export_csv")
         exported = self.client.get(url).content
@@ -672,6 +764,18 @@ class YearTests(TestCase):
         self.assertTrue(url)  # links to the venue page, also when a free entry counts with it
         self.assertEqual(stats["months"][2]["count"], 3)
         self.assertContains(response, "Lisbon gig")
+
+    def test_multiday_visit_counts_as_one_event_not_as_each_day(self):
+        LogEntry.objects.create(
+            user=self.fan, title="Festival", date=date(2025, 3, 30), date_end=date(2025, 4, 2)
+        )
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        stats = response.context["stats"]
+        self.assertEqual(stats["count"], 5)
+        self.assertEqual(stats["months"][2]["count"], 3)
+        self.assertEqual(stats["months"][3]["count"], 0)
+        self.assertContains(response, "30 Mar – 2 Apr 2025")
 
     def test_top_cities(self):
         self.client.force_login(self.fan)

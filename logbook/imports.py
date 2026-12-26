@@ -1,6 +1,6 @@
 """Import free log entries from a CSV file, in two steps: read the file into a plan, then save the plan.
 
-Same columns as the log's own export: date, title, category, venue, city, rating, note.
+Same columns as the log's own export: date, date_end, title, category, venue, city, rating, note.
 Only date and title are required; unknown columns are ignored.
 """
 
@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from events.models import Category
 
-from .models import LogEntry
+from .models import MAX_DATE_END_DAYS, LogEntry
 
 MAX_ROWS = 5000
 DELIMITERS = ",;\t"
@@ -127,6 +127,8 @@ def parse_csv(user, uploaded):
 
         written_date = _clean(cell("date"), 40)
         day = _day(written_date)
+        written_date_end = _clean(cell("date_end"), 40)
+        date_end = _day(written_date_end) if written_date_end else None
         title = _clean_field("title", cell("title"))
         key = (day, title.casefold())
         if day is None:
@@ -135,6 +137,14 @@ def parse_csv(user, uploaded):
             status, reason = INVALID, "date is in the future"
         elif not title:
             status, reason = INVALID, "no title"
+        elif written_date_end and date_end is None:
+            status, reason = INVALID, "end date not recognised"
+        elif date_end and date_end < day:
+            status, reason = INVALID, "end date is before the date"
+        elif date_end and date_end > today:
+            status, reason = INVALID, "end date is in the future"
+        elif date_end and (date_end - day).days > MAX_DATE_END_DAYS:
+            status, reason = INVALID, f"end date is more than {MAX_DATE_END_DAYS} days after the date"
         elif key in logged:
             status, reason = DUPLICATE, "already in your log"
         elif key in in_file:
@@ -146,6 +156,7 @@ def parse_csv(user, uploaded):
             {
                 "number": number,
                 "date": day.isoformat() if day else written_date,
+                "date_end": date_end.isoformat() if date_end else "",
                 "title": title,
                 "category": categories.get(cell("category").strip().casefold(), ""),
                 "venue": _clean_field("venue_name", cell("venue")),
@@ -181,6 +192,7 @@ def save_plan(user, plan):
                     venue_name=row["venue"],
                     city_name=row["city"],
                     date=day,
+                    date_end=date.fromisoformat(row["date_end"]) if row.get("date_end") else None,
                     rating=row["rating"],
                     note=row["note"],
                 )

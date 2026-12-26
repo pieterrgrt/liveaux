@@ -3,7 +3,7 @@
 import csv
 import io
 
-EXPORT_COLUMNS = ["date", "title", "category", "venue", "city", "rating", "note"]
+EXPORT_COLUMNS = ["date", "date_end", "title", "category", "venue", "city", "rating", "note"]
 
 
 def export_csv(user, year=None):
@@ -18,6 +18,7 @@ def export_csv(user, year=None):
         writer.writerow(
             {
                 "date": entry.day.isoformat(),
+                "date_end": entry.date_end.isoformat() if entry.date_end else "",
                 "title": entry.display_title,
                 "category": entry.display_category.name if entry.display_category else "",
                 "venue": entry.display_venue,
