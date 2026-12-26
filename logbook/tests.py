@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import quote, urlencode
 
 from PIL import Image
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
@@ -119,7 +120,9 @@ class LogbookTests(TestCase):
         self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
         self.assertEqual(response["Content-Disposition"], 'attachment; filename="liveaux-log.csv"')
         rows = list(csv.DictReader(io.StringIO(response.content.decode())))
-        self.assertEqual(list(rows[0].keys()), ["date", "title", "category", "venue", "city", "rating", "note", "link"])
+        self.assertEqual(
+            list(rows[0].keys()), ["date", "date_end", "title", "category", "venue", "city", "rating", "note", "link"]
+        )
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["title"], "Friend's band")
         self.assertEqual(rows[0]["category"], "")
@@ -1376,3 +1379,193 @@ class BulkTests(TestCase):
         self.assertTrue(self.fan.log_entries.filter(pk=self.a.pk).exists())
         self.client.force_login(self.fan)
         self.assertEqual(self.client.get(url).status_code, 405)
+
+
+class DateEndTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("dateend@example.com", "pw")
+        city = City.objects.create(name="Berlin", slug="berlin")
+        cls.venue = Venue.objects.create(name="SO36", city=city)
+        cls.past = Event.objects.create(category=music(), title="Punk Night", venue=cls.venue, starts_at=local(2025, 8, 1, 20))
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+
+    def add(self, **data):
+        defaults = {"title": "Festival", "date": "2025-08-12"}
+        defaults.update(data)
+        return self.client.post(reverse("logbook:add"), defaults)
+
+    def test_form_has_end_date_under_date(self):
+        page = self.client.get(reverse("logbook:add"))
+        self.assertContains(page, 'name="date_end"')
+        self.assertContains(page, "End date")
+        self.assertLess(page.content.index(b'name="date"'), page.content.index(b'name="date_end"'))
+
+    def test_add_free_entry_with_end_date_and_edit_it(self):
+        response = self.add(date_end="2025-08-14")
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.date, entry.date_end), (date(2025, 8, 12), date(2025, 8, 14)))
+        page = self.client.get(entry.get_edit_url())
+        self.assertContains(page, "12–14 Aug 2025")
+        self.client.post(entry.get_edit_url(), {"title": "Festival", "date": "2025-08-12", "date_end": "2025-08-15"})
+        entry.refresh_from_db()
+        self.assertEqual(entry.date_end, date(2025, 8, 15))
+        # Emptying the end date makes it a single-day entry again.
+        self.client.post(entry.get_edit_url(), {"title": "Festival", "date": "2025-08-12", "date_end": ""})
+        entry.refresh_from_db()
+        self.assertIsNone(entry.date_end)
+
+    def test_end_date_validation(self):
+        cases = [
+            ("2025-08-11", "The end date can&#x27;t be before the date."),
+            ("2025-08-27", "An evening can last at most 14 days."),
+            ((timezone.localdate() + timedelta(days=1)).isoformat(), "You can log it once it has happened."),
+        ]
+        for value, error in cases:
+            with self.subTest(value=value):
+                response = self.add(date_end=value)
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, error)
+                self.assertFalse(LogEntry.objects.exists())
+        # Exactly 14 days after the date is allowed.
+        self.assertRedirects(self.add(date_end="2025-08-26"), reverse("logbook:mine"))
+        self.assertEqual(LogEntry.objects.get().date_end, date(2025, 8, 26))
+
+    def test_end_date_needs_a_date(self):
+        response = self.add(date="", date_end="2025-08-14")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "An end date needs a date.")
+        self.assertFalse(LogEntry.objects.exists())
+        entry = LogEntry(user=self.fan, event=self.past, date_end=date(2025, 8, 14))
+        with self.assertRaises(ValidationError):
+            entry.full_clean()
+
+    def test_log_and_year_show_date_range(self):
+        LogEntry.objects.create(user=self.fan, title="Festival", date=date(2025, 8, 12), date_end=date(2025, 8, 14))
+        LogEntry.objects.create(user=self.fan, title="Single", date=date(2025, 9, 1))
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertContains(page, "12–14 Aug 2025")
+        # A single day looks as before.
+        self.assertContains(page, '<span class="day">01</span>')
+        self.assertContains(page, '<span class="weekday">Sep</span>')
+        year = self.client.get(reverse("logbook:my_year", args=[2025]))
+        self.assertContains(year, "12–14 Aug 2025")
+        # The public log and public year show it too.
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.logout()
+        self.assertContains(self.client.get(reverse("logbook:public", args=[self.fan.pk])), "12–14 Aug 2025")
+        self.assertContains(self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025])), "12–14 Aug 2025")
+
+    def test_date_range_across_months_and_years(self):
+        entry = LogEntry(user=self.fan, title="A", date=date(2025, 8, 30), date_end=date(2025, 9, 2))
+        self.assertEqual(entry.date_range, "30 Aug – 2 Sep 2025")
+        entry = LogEntry(user=self.fan, title="B", date=date(2025, 12, 31), date_end=date(2026, 1, 2))
+        self.assertEqual(entry.date_range, "31 Dec 2025 – 2 Jan 2026")
+
+    def test_sort_and_filter_use_start_date(self):
+        LogEntry.objects.create(user=self.fan, title="Last", date=date(2025, 8, 12), date_end=date(2025, 8, 14))
+        LogEntry.objects.create(user=self.fan, title="Between", date=date(2025, 8, 13))
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertEqual([e.display_title for e in page.context["entries"]], ["Between", "Last"])
+        LogEntry.objects.filter(title="Between").delete()
+        LogEntry.objects.create(user=self.fan, title="Next year", date=date(2026, 1, 1), date_end=date(2026, 1, 3))
+        LogEntry.objects.filter(title="Last").update(date_end=date(2026, 1, 2))
+        # A visit belongs to the year of its start date.
+        titles = [e.display_title for e in self.client.get(reverse("logbook:mine"), {"jaar": "2025"}).context["entries"]]
+        self.assertEqual(titles, ["Last"])
+
+    def test_export_csv_includes_date_end(self):
+        LogEntry.objects.create(user=self.fan, title="Festival", date=date(2025, 8, 12), date_end=date(2025, 8, 14))
+        LogEntry.objects.create(user=self.fan, event=self.past)
+        text = self.client.get(reverse("logbook:export_csv")).content.decode()
+        rows = list(csv.DictReader(io.StringIO(text)))
+        self.assertEqual(list(rows[0].keys()), ["date", "date_end", "title", "category", "venue", "city", "rating", "note", "link"])
+        self.assertEqual((rows[0]["title"], rows[0]["date_end"]), ("Punk Night", ""))
+        self.assertEqual((rows[1]["title"], rows[1]["date_end"]), ("Festival", "2025-08-14"))
+
+    def test_import_date_end_column(self):
+        checked = self.client.post(
+            reverse("logbook:import"),
+            {
+                "file": SimpleUploadedFile(
+                    "log.csv",
+                    b"date,date_end,title\n2025-08-12,2025-08-14,Festival\n2025-08-20,,One night\n",
+                    content_type="text/csv",
+                )
+            },
+        )
+        self.client.post(reverse("logbook:import"), {"confirm": checked.context["plan_id"]})
+        entries = {e.title: e for e in self.fan.log_entries.all()}
+        self.assertEqual(entries["Festival"].date_end, date(2025, 8, 14))
+        self.assertIsNone(entries["One night"].date_end)
+
+    def test_old_csv_without_date_end_still_imports(self):
+        checked = self.client.post(
+            reverse("logbook:import"),
+            {"file": SimpleUploadedFile("log.csv", b"date,title\n2025-08-12,Old file\n", content_type="text/csv")},
+        )
+        self.client.post(reverse("logbook:import"), {"confirm": checked.context["plan_id"]})
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.title, entry.date, entry.date_end), ("Old file", date(2025, 8, 12), None))
+
+    def test_import_skips_bad_date_end(self):
+        today = timezone.localdate()
+        text = (
+            "date,date_end,title\n"
+            "2025-08-12,2025-08-11,Before\n"
+            "2025-08-12,2025-08-27,Too long\n"
+            "2025-08-12,nonsense,Unreadable\n"
+            f"{today - timedelta(days=1)},{today + timedelta(days=1)},Future end\n"
+            "2025-08-12,2025-08-26,Exactly 14\n"
+        )
+        checked = self.client.post(
+            reverse("logbook:import"),
+            {"file": SimpleUploadedFile("log.csv", text.encode(), content_type="text/csv")},
+        )
+        self.assertEqual(
+            [(row["title"], row["reason"]) for row in checked.context["problems"]],
+            [
+                ("Before", "end date is before the date"),
+                ("Too long", "end date is more than 14 days after the date"),
+                ("Unreadable", "end date not recognised"),
+                ("Future end", "end date is in the future"),
+            ],
+        )
+        self.client.post(reverse("logbook:import"), {"confirm": checked.context["plan_id"]})
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.title, entry.date_end), ("Exactly 14", date(2025, 8, 26)))
+
+    def test_export_and_import_again_with_date_end(self):
+        LogEntry.objects.create(user=self.fan, title="Festival", date=date(2025, 8, 12), date_end=date(2025, 8, 14))
+        url = reverse("logbook:export_csv")
+        exported = self.client.get(url).content
+        self.fan.log_entries.all().delete()
+        checked = self.client.post(
+            reverse("logbook:import"),
+            {"file": SimpleUploadedFile("log.csv", exported, content_type="text/csv")},
+        )
+        self.client.post(reverse("logbook:import"), {"confirm": checked.context["plan_id"]})
+        entry = LogEntry.objects.get()
+        self.assertEqual((entry.date, entry.date_end), (date(2025, 8, 12), date(2025, 8, 14)))
+        self.assertEqual(self.client.get(url).content, exported)
+
+    def test_multiday_visit_counts_as_one_event_and_by_its_start_day(self):
+        # year_stats counts visits (log entries), not days: a multi-day festival is one event,
+        # in the month and weekday of its start day. Days do not add to any of those numbers.
+        LogEntry.objects.create(user=self.fan, title="Festival", date=date(2025, 8, 12), date_end=date(2025, 8, 14))
+        LogEntry.objects.create(user=self.fan, title="Next", date=date(2025, 8, 20))
+        page = self.client.get(reverse("logbook:my_year", args=[2025]))
+        stats = page.context["stats"]
+        self.assertEqual(stats["count"], 2)
+        self.assertEqual(stats["months"][7]["count"], 2)
+        self.assertEqual(sum(month["count"] for month in stats["months"]), 2)
+        self.assertContains(page, "2 events")
+        # A visit across the new year stays in the year of its start date.
+        LogEntry.objects.create(user=self.fan, title="Countdown", date=date(2025, 12, 31), date_end=date(2026, 1, 2))
+        stats = self.client.get(reverse("logbook:my_year", args=[2025])).context["stats"]
+        self.assertEqual(stats["count"], 3)
+        self.assertNotContains(self.client.get(reverse("logbook:my_year", args=[2026])), "Countdown")

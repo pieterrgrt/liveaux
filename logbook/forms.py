@@ -3,7 +3,7 @@ from django.utils import timezone
 
 from events.models import Category, City, Venue
 
-from .models import LogEntry, validate_link
+from .models import LogEntry, date_end_error, validate_link
 
 SUGGESTIONS = 300  # most names per list; the browser filters them as you type
 
@@ -42,18 +42,20 @@ class FreeLogEntryForm(forms.ModelForm):
 
     class Meta:
         model = LogEntry
-        fields = ["title", "category", "venue_name", "city_name", "date", "rating", "note", "link"]
+        fields = ["title", "category", "venue_name", "city_name", "date", "date_end", "rating", "note", "link"]
         labels = {
             "title": "What or who",
             "category": "Kind",
             "venue_name": "Venue",
             "city_name": "City",
+            "date_end": "End date",
             "rating": "Your rating",
             "note": "Note",
             "link": "Link",
         }
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
+            "date_end": forms.DateInput(attrs={"type": "date"}),
             "note": forms.Textarea(attrs={"rows": 3, "maxlength": 280}),
             "venue_name": forms.TextInput(attrs={"list": "venue-suggestions", "autocomplete": "off"}),
             "city_name": forms.TextInput(attrs={"list": "city-suggestions", "autocomplete": "off"}),
@@ -81,6 +83,13 @@ class FreeLogEntryForm(forms.ModelForm):
         if date and date > timezone.localdate():
             raise forms.ValidationError("You can log it once it has happened.")
         return date
+
+    def clean_date_end(self):
+        end = self.cleaned_data.get("date_end")
+        error = date_end_error(self.cleaned_data.get("date"), end)
+        if error:
+            raise forms.ValidationError(error)
+        return end
 
 
 class LogImportForm(forms.Form):

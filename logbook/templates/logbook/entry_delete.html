@@ -8,7 +8,7 @@
 <header class="page-head">
   <h1>Remove from your log?</h1>
   <p class="page-meta">{{ entry.display_title }}</p>
-  <p class="page-meta">{% if entry.display_venue %}{{ entry.display_venue }} · {% endif %}{{ entry.day|date:"l j F Y" }}</p>
+  <p class="page-meta">{% if entry.display_venue %}{{ entry.display_venue }} · {% endif %}{% if entry.date_range %}{{ entry.date_range }}{% else %}{{ entry.day|date:"l j F Y" }}{% endif %}</p>
 </header>
 
 <form class="form" method="post">
