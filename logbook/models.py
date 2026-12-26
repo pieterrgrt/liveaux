@@ -6,12 +6,31 @@ from django.core.validators import MaxValueValidator, MinValueValidator, URLVali
 from django.db import models
 from django.db.models.functions import Coalesce, TruncDate
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import formats, timezone
 
 from events.models import Event
 
 _https_url = URLValidator(schemes=["https"])
 LINK_ERROR = "Only https:// links are allowed."
+MAX_DATE_END_DAYS = 14
+
+
+def date_end_error(start, end, today=None):
+    """Why an end date doesn't fit the date, or None when it does.
+
+    An end date needs a date, can't be before it or in the future, and at most 14 days after it.
+    """
+    if not end:
+        return None
+    if not start:
+        return "An end date needs a date."
+    if end < start:
+        return "The end date can't be before the date."
+    if end > (today or timezone.localdate()):
+        return "You can log it once it has happened."
+    if (end - start).days > MAX_DATE_END_DAYS:
+        return "An evening can last at most 14 days."
+    return None
 
 
 def validate_link(value):
@@ -48,6 +67,7 @@ class LogEntry(models.Model):
     venue_name = models.CharField("venue", max_length=200, blank=True)
     city_name = models.CharField("city", max_length=100, blank=True)
     date = models.DateField(null=True, blank=True)
+    date_end = models.DateField(null=True, blank=True, help_text="The last day of a multi-day visit.")
     rating = models.PositiveSmallIntegerField(
         choices=RATING_CHOICES,
         null=True,
@@ -79,6 +99,9 @@ class LogEntry(models.Model):
     def clean(self):
         if self.event_id is None and not (self.title and self.date):
             raise ValidationError("A log entry needs an event, or a title and a date.")
+        error = date_end_error(self.date, self.date_end)
+        if error:
+            raise ValidationError(error)
 
     @property
     def is_free(self):
@@ -114,6 +137,19 @@ class LogEntry(models.Model):
     def day(self):
         """The local date of the show."""
         return timezone.localtime(self.event.starts_at).date() if self.event else self.date
+
+    @property
+    def date_range(self):
+        """A multi-day visit as one date range, such as "12–14 Aug 2026"; empty for a single day."""
+        start = self.day
+        end = self.date_end
+        if not start or not end or end <= start:
+            return ""
+        if start.year != end.year:
+            return f"{formats.date_format(start, 'j M Y')} – {formats.date_format(end, 'j M Y')}"
+        if start.month != end.month:
+            return f"{formats.date_format(start, 'j M')} – {formats.date_format(end, 'j M Y')}"
+        return f"{start.day}–{formats.date_format(end, 'j M Y')}"
 
     def get_edit_url(self):
         return reverse("logbook:edit", args=[self.pk])
