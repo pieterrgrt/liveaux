@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Remove {{ count }} entr{{ count|pluralize:"y,ies" }} — My log — liveaux{% endblock %}
+{% block main_class %}narrow{% endblock %}
+
+{% block content %}
+<a class="back" href="{{ back_url }}">Your log</a>
+<header class="page-head">
+  <h1>Remove from your log?</h1>
+  <p class="page-meta">{{ count }} event{{ count|pluralize }} selected</p>
+</header>
+
+<form class="form" method="post" action="{% url 'logbook:bulk' %}{{ return_query }}">
+  {% csrf_token %}
+  {% for pk in ids %}<input type="hidden" name="ids" value="{{ pk }}">{% endfor %}
+  <input type="hidden" name="action" value="delete">
+  <input type="hidden" name="confirm" value="1">
+  <p class="help">Your ratings and notes for them go too. This can't be undone.</p>
+  <div class="form-actions">
+    <button type="submit" class="button button-danger">Remove {{ count }} event{{ count|pluralize }}</button>
+    <a class="link-button" href="{{ back_url }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

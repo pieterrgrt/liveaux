@@ -749,12 +749,28 @@ a.chip:hover {
 }
 
 /* Prices and scores at the end are not a target of their own: a tap there opens the row. */
-.row-end:not(:has(a, button)) {
+.row-end:not(:has(a, button, input)) {
   pointer-events: none;
 }
 
 .row-end .link-button {
   justify-content: flex-end;
+}
+
+.row-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  cursor: pointer;
+}
+
+.row-select input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--action);
 }
 
 .row-end form {
@@ -1440,6 +1456,43 @@ main.narrow {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 20px;
+}
+
+/* Several log entries at once: a panel of actions above the rows. */
+.bulk-form {
+  margin: 0;
+}
+
+.bulk-controls {
+  gap: 16px;
+  margin: 0 0 24px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.bulk-action {
+  display: grid;
+  gap: 8px;
+}
+
+.bulk-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-line > :is(input, select),
+.bulk-place > input {
+  min-width: 0;
 }
 
 .form-inline {
@@ -2428,6 +2481,15 @@ summary::-webkit-details-marker {
 
   .row-end {
     gap: 12px;
+  }
+
+  .bulk-line,
+  .bulk-place {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bulk-controls .button {
+    width: 100%;
   }
 
   .more-line {

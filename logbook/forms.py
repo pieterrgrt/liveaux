@@ -1,11 +1,22 @@
 from django import forms
 from django.utils import timezone
 
-from events.models import City, Venue
+from events.models import Category, City, Venue
 
 from .models import LogEntry
 
 SUGGESTIONS = 300  # most names per list; the browser filters them as you type
+
+
+def suggestions_for(user_id):
+    """Venue and city names to pick from: the ones in liveaux and the ones from your own free entries."""
+    own = LogEntry.objects.filter(user_id=user_id, event__isnull=True)
+    venues = {*Venue.objects.values_list("name", flat=True), *own.exclude(venue_name="").values_list("venue_name", flat=True)}
+    cities = {*City.objects.values_list("name", flat=True), *own.exclude(city_name="").values_list("city_name", flat=True)}
+    return {
+        "venues": sorted(venues, key=str.casefold)[:SUGGESTIONS],
+        "cities": sorted(cities, key=str.casefold)[:SUGGESTIONS],
+    }
 
 
 class LogEntryForm(forms.ModelForm):
@@ -51,13 +62,7 @@ class FreeLogEntryForm(forms.ModelForm):
 
     def suggestions(self):
         """Venue and city names to pick from: the ones in liveaux and the ones from your own free entries."""
-        own = LogEntry.objects.filter(user_id=self.instance.user_id, event__isnull=True)
-        venues = {*Venue.objects.values_list("name", flat=True), *own.exclude(venue_name="").values_list("venue_name", flat=True)}
-        cities = {*City.objects.values_list("name", flat=True), *own.exclude(city_name="").values_list("city_name", flat=True)}
-        return {
-            "venues": sorted(venues, key=str.casefold)[:SUGGESTIONS],
-            "cities": sorted(cities, key=str.casefold)[:SUGGESTIONS],
-        }
+        return suggestions_for(self.instance.user_id)
 
     def clean_date(self):
         date = self.cleaned_data["date"]
@@ -74,6 +79,30 @@ class LogImportForm(forms.Form):
         if file.size > 2 * 1024 * 1024:
             raise forms.ValidationError("That file is too big. 2 MB at most.")
         return file
+
+
+class BulkLogForm(forms.Form):
+    """Change or remove several of your own log entries at once."""
+
+    ACTIONS = [("category", "Set kind"), ("place", "Set venue and city"), ("delete", "Delete")]
+
+    action = forms.ChoiceField(choices=ACTIONS)
+    category = forms.ModelChoiceField(queryset=Category.objects.order_by("name"), required=False)
+    venue_name = forms.CharField(
+        max_length=200, required=False, widget=forms.TextInput(attrs={"list": "venue-suggestions", "autocomplete": "off"})
+    )
+    city_name = forms.CharField(
+        max_length=100, required=False, widget=forms.TextInput(attrs={"list": "city-suggestions", "autocomplete": "off"})
+    )
+
+    def clean(self):
+        data = super().clean()
+        action = data.get("action")
+        if action == "category" and not data.get("category"):
+            self.add_error("category", "Choose a kind.")
+        if action == "place" and not (data.get("venue_name") or data.get("city_name")):
+            self.add_error("venue_name", "Fill in a venue or a city.")
+        return data
 
 
 class DeleteLogForm(forms.Form):

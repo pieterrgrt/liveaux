@@ -1159,3 +1159,118 @@ class LogImageTests(TestCase):
         self.assertNotContains(response, "log-link.png")
         self.assertNotContains(response, "og:image")
         self.assertContains(response, "make your log public")
+
+
+class BulkTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("fan@example.com", "pw")
+        cls.other = User.objects.create_user("other@example.com", "pw")
+        cls.theatre = Category.objects.get(slug="theatre")  # created by a migration
+        city = City.objects.create(name="Berlin", slug="berlin")
+        venue = Venue.objects.create(name="SO36", city=city)
+        cls.event = Event.objects.create(
+            category=music(), title="Punk Night", venue=venue, starts_at=local(2025, 3, 1, 20)
+        )
+        cls.other_entry = LogEntry.objects.create(
+            user=cls.other,
+            title="Their show",
+            date=date(2025, 5, 1),
+            category=music(),
+            venue_name="Their venue",
+            city_name="Paris",
+        )
+
+    def setUp(self):
+        self.a = LogEntry.objects.create(
+            user=self.fan,
+            title="Show A",
+            date=date(2025, 1, 1),
+            category=music(),
+            venue_name="SO36",
+            city_name="Berlin",
+        )
+        self.b = LogEntry.objects.create(user=self.fan, title="Show B", date=date(2025, 2, 1))
+        self.agenda = LogEntry.objects.create(user=self.fan, event=self.event)
+        self.client.force_login(self.fan)
+
+    def bulk(self, data, query="", follow=False):
+        return self.client.post(reverse("logbook:bulk") + query, data, follow=follow)
+
+    def test_select_mode_shows_checkboxes_and_bulk_form(self):
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertContains(page, "?select=1")
+        self.assertNotContains(page, 'name="ids"')
+        page = self.client.get(reverse("logbook:mine") + "?select=1")
+        self.assertContains(page, reverse("logbook:bulk"))
+        self.assertContains(page, f'name="ids" value="{self.a.pk}"')
+        self.assertContains(page, "Set kind")
+        self.assertContains(page, "Set venue and city")
+        self.assertContains(page, "Delete selected")
+        self.assertContains(page, self.theatre.name)
+
+    def test_set_kind_on_selected_free_entries(self):
+        response = self.bulk(
+            {"ids": [self.a.pk, self.b.pk, self.agenda.pk], "action": "category", "category": self.theatre.pk},
+            follow=True,
+        )
+        self.a.refresh_from_db()
+        self.b.refresh_from_db()
+        self.agenda.refresh_from_db()
+        self.assertEqual((self.a.category, self.b.category), (self.theatre, self.theatre))
+        self.assertIsNone(self.agenda.category)  # an agenda entry takes its kind from the event
+        self.assertContains(response, "2 entries changed.")
+        self.other_entry.refresh_from_db()
+        self.assertEqual(self.other_entry.category, music())
+
+    def test_set_venue_and_city_leaves_empty_fields(self):
+        response = self.bulk(
+            {"ids": [self.a.pk, self.b.pk], "action": "place", "venue_name": "New Venue", "city_name": ""},
+            follow=True,
+        )
+        self.a.refresh_from_db()
+        self.b.refresh_from_db()
+        self.assertEqual((self.a.venue_name, self.b.venue_name), ("New Venue", "New Venue"))
+        self.assertEqual((self.a.city_name, self.b.city_name), ("Berlin", ""))
+        self.assertContains(response, "2 entries changed.")
+
+    def test_other_users_entries_are_ignored(self):
+        self.bulk(
+            {"ids": [self.a.pk, self.other_entry.pk], "action": "category", "category": self.theatre.pk}
+        )
+        self.a.refresh_from_db()
+        self.other_entry.refresh_from_db()
+        self.assertEqual(self.a.category, self.theatre)
+        self.assertEqual(self.other_entry.category, music())
+
+    def test_delete_needs_confirmation(self):
+        response = self.bulk({"ids": [self.a.pk, self.b.pk], "action": "delete"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "2 events selected")
+        self.assertEqual(self.fan.log_entries.count(), 3)
+        response = self.bulk(
+            {"ids": [self.a.pk, self.b.pk], "action": "delete", "confirm": "1"}, follow=True
+        )
+        self.assertContains(response, "2 entries removed from your log.")
+        self.assertEqual(list(self.fan.log_entries.values_list("pk", flat=True)), [self.agenda.pk])
+
+    def test_delete_ignores_another_users_entry(self):
+        self.bulk({"ids": [self.a.pk, self.other_entry.pk], "action": "delete", "confirm": "1"})
+        self.assertFalse(self.fan.log_entries.filter(pk=self.a.pk).exists())
+        self.assertTrue(LogEntry.objects.filter(pk=self.other_entry.pk).exists())
+
+    def test_filters_and_page_stay_after_action(self):
+        response = self.bulk(
+            {"ids": [self.a.pk], "action": "category", "category": self.theatre.pk},
+            "?q=Show&soort=music&stad=Berlin&pagina=2",
+        )
+        self.assertEqual(response.url, reverse("logbook:mine") + "?q=Show&soort=music&stad=Berlin&pagina=2")
+
+    def test_bulk_needs_login_and_post(self):
+        self.client.logout()
+        url = reverse("logbook:bulk")
+        response = self.client.post(url, {"ids": [self.a.pk], "action": "delete", "confirm": "1"})
+        self.assertRedirects(response, f"{reverse('account_login')}?next={url}")
+        self.assertTrue(self.fan.log_entries.filter(pk=self.a.pk).exists())
+        self.client.force_login(self.fan)
+        self.assertEqual(self.client.get(url).status_code, 405)
