@@ -3,18 +3,27 @@ from django.utils import timezone
 
 from events.models import City, Venue
 
-from .models import LogEntry
+from .models import LogEntry, validate_link
 
 SUGGESTIONS = 300  # most names per list; the browser filters them as you type
+
+LINK_HELP = "A ticket, a review or a recording. Only https:// links."
+
+
+class LinkField(forms.URLField):
+    """Like URLField (which adds https:// to a bare address), with only our own https check."""
+
+    default_validators = [validate_link]
 
 
 class LogEntryForm(forms.ModelForm):
     class Meta:
         model = LogEntry
-        fields = ["rating", "note"]
-        labels = {"rating": "Your rating", "note": "Note"}
+        fields = ["rating", "note", "link"]
+        labels = {"rating": "Your rating", "note": "Note", "link": "Link"}
         widgets = {"note": forms.Textarea(attrs={"rows": 3, "maxlength": 280})}
-        help_texts = {"note": "A few words to remember it by. Max 280 characters."}
+        help_texts = {"note": "A few words to remember it by. Max 280 characters.", "link": LINK_HELP}
+        field_classes = {"link": LinkField}
 
 
 class FreeLogEntryForm(forms.ModelForm):
@@ -22,7 +31,7 @@ class FreeLogEntryForm(forms.ModelForm):
 
     class Meta:
         model = LogEntry
-        fields = ["title", "category", "venue_name", "city_name", "date", "rating", "note"]
+        fields = ["title", "category", "venue_name", "city_name", "date", "rating", "note", "link"]
         labels = {
             "title": "What or who",
             "category": "Kind",
@@ -30,6 +39,7 @@ class FreeLogEntryForm(forms.ModelForm):
             "city_name": "City",
             "rating": "Your rating",
             "note": "Note",
+            "link": "Link",
         }
         widgets = {
             "date": forms.DateInput(attrs={"type": "date"}),
@@ -40,7 +50,9 @@ class FreeLogEntryForm(forms.ModelForm):
         help_texts = {
             "title": "A band, a play, an exhibition, a film.",
             "note": "A few words to remember it by. Max 280 characters.",
+            "link": LINK_HELP,
         }
+        field_classes = {"link": LinkField}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
