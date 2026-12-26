@@ -119,7 +119,7 @@ class LogbookTests(TestCase):
         self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
         self.assertEqual(response["Content-Disposition"], 'attachment; filename="liveaux-log.csv"')
         rows = list(csv.DictReader(io.StringIO(response.content.decode())))
-        self.assertEqual(list(rows[0].keys()), ["date", "title", "category", "venue", "city", "rating", "note"])
+        self.assertEqual(list(rows[0].keys()), ["date", "title", "category", "venue", "city", "rating", "note", "link"])
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["title"], "Friend's band")
         self.assertEqual(rows[0]["category"], "")
@@ -128,6 +128,95 @@ class LogbookTests(TestCase):
         self.assertEqual(rows[1]["category"], "Music")
         self.assertEqual((rows[1]["venue"], rows[1]["city"]), ("SO36", "Berlin"))
         self.assertEqual((rows[1]["date"], rows[1]["rating"], rows[1]["note"]), (timezone.localtime(self.past.starts_at).date().isoformat(), "8", "Loud"))
+
+    def test_export_csv_includes_link(self):
+        LogEntry.objects.create(user=self.fan, event=self.past, link="https://www.ra.co/events/12")
+        LogEntry.objects.create(user=self.fan, title="No link", date=timezone.localdate() - timedelta(days=3))
+        response = self.client.get(reverse("logbook:export_csv"))
+        rows = list(csv.DictReader(io.StringIO(response.content.decode())))
+        self.assertEqual([row["link"] for row in rows], ["", "https://www.ra.co/events/12"])
+
+    def test_link_on_entry(self):
+        entry = LogEntry.objects.create(user=self.fan, event=self.past)
+        response = self.client.post(
+            entry.get_edit_url(),
+            {"rating": "9", "note": "Great", "link": "https://www.ra.co/events/12345?ticket=abc"},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry.refresh_from_db()
+        self.assertEqual(entry.link, "https://www.ra.co/events/12345?ticket=abc")
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertContains(
+            page,
+            '<a href="https://www.ra.co/events/12345?ticket=abc" rel="noopener noreferrer nofollow ugc" target="_blank">ra.co</a>',
+        )
+        self.assertNotContains(page, ">https://www.ra.co/events/12345?ticket=abc</a>")
+
+    def test_link_on_free_entry(self):
+        yesterday = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(
+            reverse("logbook:add"),
+            {"title": "Recital", "date": yesterday.isoformat(), "link": "https://example.org/review/very/long/address"},
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        self.assertEqual(LogEntry.objects.get().link, "https://example.org/review/very/long/address")
+        self.assertContains(self.client.get(reverse("logbook:mine")), ">example.org</a>")
+
+    def test_link_must_be_https(self):
+        entry = LogEntry.objects.create(user=self.fan, event=self.past, link="https://ra.co/events/1")
+        for bad in ("http://ra.co/events/2", "javascript:alert(1)", "data:text/html,hi"):
+            with self.subTest(link=bad):
+                response = self.client.post(entry.get_edit_url(), {"rating": "8", "link": bad})
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "Only https:// links are allowed.")
+                entry.refresh_from_db()
+                self.assertEqual(entry.link, "https://ra.co/events/1")
+        # A free entry is checked the same way, and a bare address gets https://.
+        yesterday = timezone.localdate() - timedelta(days=1)
+        response = self.client.post(
+            reverse("logbook:add"), {"title": "Bad link", "date": yesterday.isoformat(), "link": "javascript:alert(1)"}
+        )
+        self.assertContains(response, "Only https:// links are allowed.")
+        self.assertFalse(LogEntry.objects.filter(title="Bad link").exists())
+        self.client.post(reverse("logbook:add"), {"title": "Bare", "date": yesterday.isoformat(), "link": "ra.co/tickets"})
+        self.assertEqual(LogEntry.objects.get(title="Bare").link, "https://ra.co/tickets")
+
+    def test_public_log_shows_link_domain(self):
+        LogEntry.objects.create(user=self.fan, event=self.past, link="https://www.ra.co/events/123456789")
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]))
+        self.assertContains(
+            response,
+            '<a href="https://www.ra.co/events/123456789" rel="noopener noreferrer nofollow ugc" target="_blank">ra.co</a>',
+        )
+        self.assertNotContains(response, ">https://www.ra.co/events/123456789</a>")
+
+    def test_hidden_event_takes_its_link_out_of_the_public_log(self):
+        from social import moderation
+
+        LogEntry.objects.create(user=self.fan, event=self.past, link="https://ra.co/events/secret-ticket")
+        LogEntry.objects.create(
+            user=self.fan,
+            title="Still public",
+            date=timezone.localtime(self.past.starts_at).date(),
+        )
+        self.fan.log_is_public = True
+        self.fan.save()
+        staff = User.objects.create_superuser("staff@example.com", "pw")
+        moderation.hide(self.past, staff, "It never happened.")
+        self.client.logout()
+        public = self.client.get(reverse("logbook:public", args=[self.fan.pk]))
+        self.assertEqual(public.status_code, 200)
+        self.assertNotContains(public, "ra.co")
+        self.assertNotContains(public, "secret-ticket")
+        public_year = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, timezone.localtime(self.past.starts_at).year]))
+        self.assertContains(public_year, "Still public")
+        self.assertNotContains(public_year, "ra.co")
+        self.assertNotContains(public_year, "secret-ticket")
+        self.client.force_login(self.fan)
+        self.assertContains(self.client.get(reverse("logbook:mine")), "ra.co")
 
     def test_export_csv_category_of_free_entry(self):
         LogEntry.objects.create(user=self.fan, title="Kinoabend", category=Category.objects.get(slug="film"), date=timezone.localdate())
@@ -587,6 +676,7 @@ class ImportTests(TestCase):
         LogEntry.objects.create(
             user=self.fan, title="Friend's Band; live", category=music(), venue_name="Kitchen", city_name="Köln",
             date=datetime(2025, 4, 2).date(), rating=7, note='Loud, "very"\nlate',
+            link="https://www.ra.co/events/42",
         )
         url = reverse("logbook:export_csv")
         exported = self.client.get(url).content
@@ -594,6 +684,18 @@ class ImportTests(TestCase):
         self.upload(exported.decode("utf-8"))
         self.assertEqual(self.fan.log_entries.count(), 2)
         self.assertEqual(self.client.get(url).content, exported)
+
+    def test_import_link_only_when_https(self):
+        self.upload(
+            "date,title,link\n"
+            "2025-03-01,Good,https://www.ra.co/events/1\n"
+            "2025-03-02,Http,http://ra.co/events/2\n"
+            "2025-03-03,Script,javascript:alert(1)\n"
+        )
+        self.assertEqual(
+            {e.title: e.link for e in self.fan.log_entries.all()},
+            {"Good": "https://www.ra.co/events/1", "Http": "", "Script": ""},
+        )
 
     def test_nul_characters_are_dropped(self):
         self.upload("date,title,note\n2025-03-01,Punk\x00 Night,a\x00b\n")

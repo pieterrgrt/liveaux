@@ -1,12 +1,27 @@
+from urllib.parse import urlsplit
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
 from django.db import models
 from django.db.models.functions import Coalesce, TruncDate
 from django.urls import reverse
 from django.utils import timezone
 
 from events.models import Event
+
+_https_url = URLValidator(schemes=["https"])
+LINK_ERROR = "Only https:// links are allowed."
+
+
+def validate_link(value):
+    """A log entry's own link is https only: other schemes can run script or lead somewhere else."""
+    if not value:
+        return
+    try:
+        _https_url(value)
+    except ValidationError:
+        raise ValidationError(LINK_ERROR, code="invalid_link")
 
 
 class LogEntry(models.Model):
@@ -41,6 +56,14 @@ class LogEntry(models.Model):
         help_text="1 to 10.",
     )
     note = models.CharField(max_length=280, blank=True)
+    link = models.URLField(
+        max_length=300,
+        blank=True,
+        default="",
+        db_default="",
+        validators=[validate_link],
+        help_text="A ticket, a review or a recording. Only https:// links.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -76,6 +99,16 @@ class LogEntry(models.Model):
     @property
     def display_city(self):
         return str(self.event.venue.city) if self.event else self.city_name
+
+    @property
+    def link_label(self):
+        """The domain shown as the link text, never the full address."""
+        if not self.link:
+            return ""
+        host = (urlsplit(self.link).hostname or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        return host or "link"
 
     @property
     def day(self):

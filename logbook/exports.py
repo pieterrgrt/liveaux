@@ -3,7 +3,7 @@
 import csv
 import io
 
-EXPORT_COLUMNS = ["date", "title", "category", "venue", "city", "rating", "note"]
+EXPORT_COLUMNS = ["date", "title", "category", "venue", "city", "rating", "note", "link"]
 
 
 def export_csv(user, year=None):
@@ -24,6 +24,7 @@ def export_csv(user, year=None):
                 "city": entry.display_city,
                 "rating": entry.rating or "",
                 "note": entry.note,
+                "link": entry.link,
             }
         )
     return out.getvalue()

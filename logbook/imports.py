@@ -1,7 +1,7 @@
 """Import free log entries from a CSV file, in two steps: read the file into a plan, then save the plan.
 
-Same columns as the log's own export: date, title, category, venue, city, rating, note.
-Only date and title are required; unknown columns are ignored.
+Same columns as the log's own export: date, title, category, venue, city, rating, note, link.
+Only date and title are required; unknown columns are ignored. A link that isn't https is left out.
 """
 
 import csv
@@ -11,12 +11,13 @@ from datetime import date, datetime
 from itertools import islice
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from events.models import Category
 
-from .models import LogEntry
+from .models import LogEntry, validate_link
 
 MAX_ROWS = 5000
 DELIMITERS = ",;\t"
@@ -81,6 +82,15 @@ def _rating(value):
     except ValueError:
         return None
     return rating if 1 <= rating <= 10 else None
+
+
+def _link(value):
+    value = _clean_field("link", value)
+    try:
+        validate_link(value)
+    except ValidationError:
+        return ""
+    return value
 
 
 def _delimiter(text):
@@ -152,6 +162,7 @@ def parse_csv(user, uploaded):
                 "city": _clean_field("city_name", cell("city")),
                 "rating": _rating(cell("rating")),
                 "note": _clean_field("note", cell("note")),
+                "link": _link(cell("link")),
                 "status": status,
                 "reason": reason,
             }
@@ -183,6 +194,7 @@ def save_plan(user, plan):
                     date=day,
                     rating=row["rating"],
                     note=row["note"],
+                    link=row.get("link", ""),
                 )
             )
         LogEntry.objects.bulk_create(entries, batch_size=500)
