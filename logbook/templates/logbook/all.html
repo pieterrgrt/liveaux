@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}All years — liveaux{% endblock %}
+
+{% block content %}
+<a class="back" href="{% if is_own %}{% url 'logbook:mine' %}{% else %}{% url 'logbook:public' owner.pk %}{% endif %}">{% if is_own %}Your log{% else %}{{ owner.public_name }}{% endif %}</a>
+
+<header class="page-head">
+  <h1>All years</h1>
+  <p class="page-meta">{% if is_own %}Your{% else %}{{ owner.public_name }}'s{% endif %} years in review</p>
+  <p class="page-meta">{{ stats.count }} event{{ stats.count|pluralize }}</p>
+  {% if stats.busiest_weekday %}<p class="page-meta">Most often on a {{ stats.busiest_weekday }}</p>{% endif %}
+</header>
+
+{% if stats.count %}
+{% include "logbook/_stats.html" %}
+
+<section class="month">
+  <h2 class="month-heading">Years</h2>
+  <ul class="rows">
+    {% for row in year_rows %}
+    <li class="row row-plain">
+      <div class="row-main">
+        <h3 class="row-title"><a href="{% if is_own %}{% url 'logbook:my_year' row.year %}{% else %}{% url 'logbook:public_year' owner.pk row.year %}{% endif %}">{{ row.year }}</a></h3>
+        <p class="row-sub">{{ row.count }} event{{ row.count|pluralize }}</p>
+      </div>
+      <div class="row-end">
+        {% if row.average_rating %}<span class="rating">{{ row.average_rating }}<span>/10</span></span>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+{% include "logbook/_stats_blocks.html" with best_heading="all time" %}
+{% else %}
+  <p class="empty">
+    {% if is_own %}Nothing here yet. Open an event you went to and press <strong>I was there</strong>, or <a href="{% url 'logbook:add' %}">add it yourself</a>.{% else %}Nothing logged yet.{% endif %}
+  </p>
+{% endif %}
+{% endblock %}

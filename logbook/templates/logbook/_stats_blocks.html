@@ -1,0 +1,94 @@
+{% if stats.months %}
+<section class="month">
+  <h2 class="month-heading">Month by month</h2>
+  <ol class="months-chart">
+    {% for month in stats.months %}
+      <li>
+        <span class="bar" style="--size: {{ month.percent }}%"><span class="bar-count">{% if month.count %}{{ month.count }}{% endif %}</span></span>
+        <span class="bar-label">{{ month.name }}</span>
+      </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if stats.categories|length > 1 %}
+<section class="month">
+  <h2 class="month-heading">What you went to</h2>
+  <div class="filters">
+    {% for category, count in stats.categories %}<span class="chip">{{ category.name }} <strong>{{ count }}</strong></span>{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<div class="two-columns">
+  <section class="month">
+    <h2 class="month-heading">Most visited venues</h2>
+    <ol class="ranking">
+      {% for name, url, count in stats.top_venues %}
+        <li>{% if url %}<a href="{{ url }}">{{ name }}</a>{% else %}{{ name }}{% endif %}<span class="muted">{{ count }}×</span></li>
+      {% endfor %}
+    </ol>
+  </section>
+  <section class="month">
+    <h2 class="month-heading">Most seen artists</h2>
+    <ol class="ranking">
+      {% for artist, count in stats.top_artists %}
+        <li><a href="{{ artist.get_absolute_url }}">{{ artist.name }}</a><span class="muted">{{ count }}×</span></li>
+      {% empty %}
+        <li class="empty">No artists linked to these events.</li>
+      {% endfor %}
+    </ol>
+  </section>
+</div>
+
+{% if stats.new_venues %}
+<section class="month">
+  <h2 class="month-heading">New venues</h2>
+  <ol class="ranking">
+    {% for name, day in stats.new_venues %}
+      <li>{{ name }}<span class="muted">{{ day|date:"j M" }}</span></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if stats.city_count > 1 %}
+<section class="month">
+  <h2 class="month-heading">Cities</h2>
+  <ol class="ranking">
+    {% for name, count in stats.top_cities %}
+      <li>{{ name }}<span class="muted">{{ count }}×</span></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if stats.repeated %}
+<section class="month">
+  <h2 class="month-heading">Seen more than once</h2>
+  <ol class="ranking">
+    {% for title, count in stats.repeated %}
+      <li>{{ title }}<span class="muted">{{ count }}×</span></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+{% if stats.ratings %}
+<section class="month">
+  <h2 class="month-heading">Ratings</h2>
+  <div class="filters">
+    {% for rating, count in stats.ratings %}<span class="chip">{{ rating }} <strong>{{ count }}×</strong></span>{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if stats.best %}
+<section class="month">
+  <h2 class="month-heading">Best of {{ best_heading }}</h2>
+  <ul class="rows">
+    {% for entry in stats.best %}{% include "logbook/_entry_row.html" %}{% endfor %}
+  </ul>
+</section>
+{% endif %}
