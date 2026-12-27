@@ -11,6 +11,15 @@
   <p class="page-meta">{{ events|length }} coming up{% if on_now %} · {{ on_now|length }} on now{% endif %}</p>
 </header>
 
+<form class="form form-search" method="get" role="search">
+  <label for="event-search">Search events</label>
+  <input id="event-search" type="search" name="q" value="{{ q }}">
+  {% if current_city %}<input type="hidden" name="city" value="{{ current_city.slug }}">{% endif %}
+  {% if current_category %}<input type="hidden" name="category" value="{{ current_category.slug }}">{% endif %}
+  {% if current_district %}<input type="hidden" name="district" value="{{ current_district }}">{% endif %}
+  <button type="submit" class="button">Search</button>
+</form>
+
 {% include "events/_chips.html" with chips=category_chips label="Filter by kind of event" %}
 {% if city_chips %}{% include "events/_chips.html" with chips=city_chips label="Filter by city" %}{% endif %}
 {% if current_city %}{% include "events/_chips.html" with chips=district_chips label="Filter by district" %}{% endif %}
@@ -34,7 +43,11 @@
   </section>
 {% empty %}
   {% if not on_now %}
-  <p class="empty">Nothing coming up{% if current_category %} in {{ current_category.name|lower }}{% endif %}{% if current_district %} in {{ current_district }}{% elif current_city %} in {{ current_city.name }}{% endif %}.</p>
+    {% if q %}
+    <p class="empty">Nothing found for “{{ q }}”. <a href="{{ clear_search_url }}">Clear search</a></p>
+    {% else %}
+    <p class="empty">Nothing coming up{% if current_category %} in {{ current_category.name|lower }}{% endif %}{% if current_district %} in {{ current_district }}{% elif current_city %} in {{ current_city.name }}{% endif %}.</p>
+    {% endif %}
   {% endif %}
 {% endfor %}
 {% endblock %}

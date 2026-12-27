@@ -3,6 +3,7 @@ from datetime import datetime, time, timedelta
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.mail import mail_admins
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -59,8 +60,20 @@ def event_list(request):
     if district:
         events = events.filter(venue__district=district)
 
+    q = request.GET.get("q", "").strip()[:100]
+    if q:
+        events = events.filter(
+            Q(title__icontains=q)
+            | Q(artists__name__icontains=q)
+            | Q(venue__name__icontains=q)
+            | Q(promoter__name__icontains=q)
+        ).distinct()
+
     districts = venues.exclude(district="").order_by("district").values_list("district", flat=True).distinct()
     now = timezone.now()
+    query = request.GET.copy()
+    query.pop("q", None)
+    clear_search_url = f"{request.path}?{query.urlencode()}" if query else request.path
     return render(
         request,
         "events/event_list.html",
@@ -70,6 +83,8 @@ def event_list(request):
             "current_city": city,
             "current_category": category,
             "current_district": district,
+            "q": q,
+            "clear_search_url": clear_search_url,
             "city_chips": _chips(request, "city", [(c.slug, c.name) for c in cities], "All cities")
             if len(cities) > 1
             else [],
