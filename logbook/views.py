@@ -423,8 +423,13 @@ def _seen_more_than_once(entries):
     return [(names[key], count) for key, count in titles.most_common(5) if count > 1]
 
 
-def year_stats(entries, earlier=()):
-    """Numbers for a year overview. `entries` are LogEntry objects from one year, `earlier` those from the years before."""
+def year_stats(entries, earlier=(), all_years=False):
+    """Numbers for a year overview. `entries` are LogEntry objects from one year, `earlier` those from the years before.
+
+    With `all_years` the entries are from every year. The month bar and the comparison with the year before
+    belong to one year, so both are left out there; the weekdays, venues, cities, kinds, artists and ratings
+    count over all years together.
+    """
     # Venues and cities count by name, so a free entry at a venue in the agenda counts with it.
     venues = Counter(e.display_venue for e in entries if e.display_venue)
     venue_links = {e.event.venue.name: e.event.venue.get_absolute_url() for e in entries if e.event}
@@ -444,7 +449,7 @@ def year_stats(entries, earlier=()):
     before = [e for e in earlier if e.year == entries[0].year - 1] if entries else []
     enough = len(entries) >= 5  # with fewer, the busiest month says nothing
     # max() keeps the first of equals: the earliest month, and the first day from Monday.
-    top_month = max(range(1, 13), key=lambda m: months[m]) if enough else None
+    top_month = max(range(1, 13), key=lambda m: months[m]) if enough and not all_years else None
     top_weekday = max(range(7), key=lambda d: weekdays[d]) if enough else None
     return {
         "count": len(entries),
@@ -456,7 +461,9 @@ def year_stats(entries, earlier=()):
         "top_artists": artists.most_common(5),
         "average_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
         "best": sorted((e for e in entries if e.rating), key=lambda e: (-e.rating, _sort_key(e)))[:5],
-        "months": [
+        "months": []
+        if all_years
+        else [
             {
                 "number": m,
                 "name": calendar.month_abbr[m],
@@ -465,11 +472,11 @@ def year_stats(entries, earlier=()):
             }
             for m in range(1, 13)
         ],
-        "previous": _compared(entries, before) if before else None,
+        "previous": _compared(entries, before) if before and not all_years else None,
         "new_venues": _new_venues(entries, earlier),
         "ratings": sorted(Counter(ratings).items(), reverse=True) if len(ratings) >= 3 else [],
         "repeated": _seen_more_than_once(entries),
-        "busiest_month": (calendar.month_name[top_month], months[top_month]) if enough else None,
+        "busiest_month": (calendar.month_name[top_month], months[top_month]) if top_month else None,
         "busiest_weekday": calendar.day_name[top_weekday] if enough else None,
         "first": min(entries, key=_sort_key, default=None),
         "latest": max(entries, key=_sort_key, default=None),
@@ -504,6 +511,44 @@ def _year_page(request, owner, year, is_own):
 @login_required
 def my_year(request, year):
     return _year_page(request, request.user, year, is_own=True)
+
+
+def _year_rows(entries):
+    """One row per year with entries, newest first: the count and the average rating."""
+    by_year = {}
+    for entry in entries:
+        by_year.setdefault(entry.year, []).append(entry)
+    rows = []
+    for year in sorted(by_year, reverse=True):
+        ratings = [e.rating for e in by_year[year] if e.rating]
+        rows.append(
+            {
+                "year": year,
+                "count": len(by_year[year]),
+                "average_rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
+            }
+        )
+    return rows
+
+
+def _all_page(request, owner, is_own):
+    entries = _entries(owner, is_own)
+    return render(
+        request,
+        "logbook/all.html",
+        {
+            "owner": owner,
+            "years": _years(entries),
+            "year_rows": _year_rows(entries),
+            "stats": year_stats(entries, all_years=True),
+            "is_own": is_own,
+        },
+    )
+
+
+@login_required
+def my_all(request):
+    return _all_page(request, request.user, is_own=True)
 
 
 def year_image(request, pk, year, size):
@@ -550,3 +595,8 @@ def log_image(request, pk, size):
 def public_year(request, pk, year):
     owner = _public_owner(pk)
     return _year_page(request, owner, year, is_own=owner == request.user)
+
+
+def public_all(request, pk):
+    owner = _public_owner(pk)
+    return _all_page(request, owner, is_own=owner == request.user)
