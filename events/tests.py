@@ -1,4 +1,6 @@
-from datetime import timedelta, timezone as dt_timezone
+from datetime import datetime, timedelta, timezone as dt_timezone
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.core import mail
 from django.test import TestCase
@@ -296,6 +298,140 @@ class SearchTests(TestCase):
         response = self.client.get(reverse("events:event_list"), {"q": "punk", "category": "music"})
         self.assertContains(response, '<input type="hidden" name="category" value="music">', html=True)
         self.assertContains(response, 'type="search"')
+
+
+class DateFilterTests(TestCase):
+    """Picking a period on the agenda: today, this weekend, the next 7 days or a date."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.berlin = ZoneInfo("Europe/Berlin")
+        cls.wednesday = datetime(2027, 5, 12, 10, 0, tzinfo=cls.berlin)
+        exhibition = Category.objects.get(slug="exhibition")
+        cls.so36 = Venue.objects.create(city=berlin(), name="SO36", district="Kreuzberg")
+        cls.museum = Venue.objects.create(city=berlin(), name="Neue Nationalgalerie", district="Tiergarten")
+
+        def at(year, month, day, hour=20, minute=0, tz=None):
+            return datetime(year, month, day, hour, minute, tzinfo=tz or cls.berlin)
+
+        cls.exhibition = Event.objects.create(
+            category=exhibition,
+            title="Farbe als Raum",
+            venue=cls.museum,
+            starts_at=at(2027, 5, 1, 10),
+            ends_at=at(2027, 5, 31, 18),
+        )
+        Event.objects.create(category=music(), title="Punk Night", venue=cls.so36, starts_at=at(2027, 5, 12))
+        Event.objects.create(category=music(), title="Folk Evening", venue=cls.museum, starts_at=at(2027, 5, 13))
+        Event.objects.create(category=music(), title="Friday Afternoon", venue=cls.so36, starts_at=at(2027, 5, 14, 16))
+        Event.objects.create(category=music(), title="Friday Gig", venue=cls.so36, starts_at=at(2027, 5, 14, 18))
+        Event.objects.create(category=music(), title="Saturday Morning", venue=cls.so36, starts_at=at(2027, 5, 15, 10))
+        Event.objects.create(category=music(), title="Saturday Night", venue=cls.so36, starts_at=at(2027, 5, 15, 22))
+        Event.objects.create(category=music(), title="Sunday Gig", venue=cls.so36, starts_at=at(2027, 5, 16, 22))
+        Event.objects.create(category=music(), title="Monday Midnight", venue=cls.so36, starts_at=at(2027, 5, 17, 0))
+        Event.objects.create(category=music(), title="Date Start", venue=cls.so36, starts_at=at(2027, 5, 20, 0))
+        Event.objects.create(category=music(), title="Date End", venue=cls.so36, starts_at=at(2027, 5, 21, 0))
+        Event.objects.create(category=music(), title="Next Month", venue=cls.so36, starts_at=at(2027, 5, 27))
+
+    def setUp(self):
+        self.now = self.wednesday
+
+    def get(self, params=None):
+        with patch("django.utils.timezone.now", return_value=self.now):
+            return self.client.get(reverse("events:event_list"), params or {})
+
+    def titles(self, response):
+        return [e.title for e in response.context["events"]] + [e.title for e in response.context["on_now"]]
+
+    def test_today(self):
+        response = self.get({"when": "today"})
+        self.assertEqual(self.titles(response), ["Punk Night", "Farbe als Raum"])
+
+    def test_weekend_from_a_weekday(self):
+        response = self.get({"when": "weekend"})
+        self.assertEqual(
+            self.titles(response),
+            ["Friday Gig", "Saturday Morning", "Saturday Night", "Sunday Gig", "Farbe als Raum"],
+        )
+
+    def test_weekend_when_already_running_starts_now(self):
+        self.now = datetime(2027, 5, 15, 12, 0, tzinfo=self.berlin)  # Saturday noon
+        response = self.get({"when": "weekend"})
+        self.assertEqual(
+            self.titles(response),
+            ["Saturday Night", "Sunday Gig", "Farbe als Raum"],
+        )
+
+    def test_week_is_now_until_seven_days_later(self):
+        response = self.get({"when": "week"})
+        self.assertIn("Punk Night", self.titles(response))
+        self.assertIn("Monday Midnight", self.titles(response))
+        self.assertNotIn("Next Month", self.titles(response))
+
+    def test_custom_date(self):
+        response = self.get({"date": "2027-05-15"})
+        self.assertEqual(
+            self.titles(response),
+            ["Saturday Morning", "Saturday Night", "Farbe als Raum"],
+        )
+
+    def test_custom_date_includes_both_ends_of_the_day_only(self):
+        response = self.get({"date": "2027-05-20"})
+        self.assertEqual(self.titles(response), ["Date Start", "Farbe als Raum"])
+
+    def test_running_exhibition_is_in_a_later_date(self):
+        response = self.get({"date": "2027-05-25"})
+        self.assertEqual(self.titles(response), ["Farbe als Raum"])
+
+    def test_invalid_date_shows_the_full_list(self):
+        response = self.get({"date": "2027-02-30"})
+        self.assertEqual(self.titles(response), self.titles(self.get()))
+
+    def test_unknown_when_is_ignored(self):
+        response = self.get({"when": "year"})
+        self.assertEqual(self.titles(response), self.titles(self.get()))
+
+    def test_when_and_category_both_apply(self):
+        response = self.get({"when": "today", "category": "music"})
+        self.assertEqual(self.titles(response), ["Punk Night"])
+
+    def test_date_and_search_both_apply(self):
+        response = self.get({"date": "2027-05-15", "q": "saturday night"})
+        self.assertEqual(self.titles(response), ["Saturday Night"])
+
+    def test_date_wins_when_both_are_given(self):
+        response = self.get({"date": "2027-05-15", "when": "today"})
+        self.assertIn("Saturday Night", self.titles(response))
+        self.assertNotIn("Punk Night", self.titles(response))
+
+    def test_chips_keep_the_other_parameters(self):
+        response = self.get({"q": "night", "category": "music", "when": "today"})
+        chips = {c["label"]: c for c in response.context["when_chips"]}
+        self.assertEqual(chips["This weekend"]["href"], "?q=night&category=music&when=weekend")
+        category_chips = {c["label"]: c for c in response.context["category_chips"]}
+        self.assertEqual(category_chips["Exhibition"]["href"], "?q=night&when=today&category=exhibition")
+
+    def test_choosing_a_date_chip_removes_the_date_parameter(self):
+        response = self.get({"date": "2027-05-15", "category": "music"})
+        chips = {c["label"]: c for c in response.context["when_chips"]}
+        self.assertEqual(chips["Today"]["href"], "?category=music&when=today")
+        self.assertFalse(any(c["active"] for c in response.context["when_chips"]))
+
+    def test_empty_period_message_and_clear_link(self):
+        response = self.get({"date": "2027-06-01", "category": "music"})
+        self.assertContains(response, "Nothing on in this period.")
+        self.assertContains(response, 'href="/whats-on/?category=music"')
+        self.assertContains(response, "Clear the date")
+
+    def test_date_form_keeps_other_parameters(self):
+        response = self.get({"q": "night", "city": "berlin", "category": "music", "district": "Kreuzberg"})
+        self.assertContains(response, 'name="date"')
+        self.assertContains(response, '<input type="hidden" name="q" value="night">', html=True)
+        self.assertContains(response, '<input type="hidden" name="city" value="berlin">', html=True)
+        self.assertContains(response, '<input type="hidden" name="category" value="music">', html=True)
+        self.assertContains(response, '<input type="hidden" name="district" value="Kreuzberg">', html=True)
+        self.assertContains(response, '<button type="submit" class="button">Go</button>', html=True)
+        self.assertContains(response, 'aria-label="Filter by date"')
 
 
 class SubmissionTests(TestCase):
