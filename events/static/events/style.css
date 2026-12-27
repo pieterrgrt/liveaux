@@ -1514,6 +1514,10 @@ main.narrow {
   margin: 0 0 20px;
 }
 
+.form-search > label {
+  grid-column: 1 / -1;
+}
+
 .copy-field,
 code {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
