@@ -223,6 +223,81 @@ class CityWeekTests(TestCase):
         self.assertNotContains(response, "Kreuzberg")
 
 
+class SearchTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        now = timezone.now()
+        exhibition = Category.objects.get(slug="exhibition")
+        cls.so36 = Venue.objects.create(city=berlin(), name="SO36", district="Kreuzberg")
+        cls.museum = Venue.objects.create(city=berlin(), name="Neue Nationalgalerie", district="Tiergarten")
+        cls.promoter = Promoter.objects.create(name="Kreuzberg Nights")
+        cls.punk = Event.objects.create(
+            category=music(),
+            title="Punk Night",
+            venue=cls.so36,
+            promoter=cls.promoter,
+            starts_at=now + timedelta(days=2),
+        )
+        cls.punk.artists.add(Artist.objects.create(name="Die Ärzte"))
+        cls.folk = Event.objects.create(
+            category=music(), title="Folk Evening", venue=cls.museum, starts_at=now + timedelta(days=3)
+        )
+        cls.folk.artists.add(Artist.objects.create(name="Andra"), Artist.objects.create(name="Andra Band"))
+        cls.farbe = Event.objects.create(
+            category=exhibition, title="Farbe als Raum", venue=cls.museum, starts_at=now + timedelta(days=4)
+        )
+        cls.hidden = Event.objects.create(
+            category=music(), title="Punk Hidden", venue=cls.so36, starts_at=now + timedelta(days=5), is_hidden=True
+        )
+
+    def titles(self, response):
+        return [e.title for e in response.context["events"]] + [e.title for e in response.context["on_now"]]
+
+    def test_search_by_title(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "punk"})
+        self.assertEqual(self.titles(response), ["Punk Night"])  # hidden "Punk Hidden" stays out
+
+    def test_search_by_artist_gives_one_row_with_two_matching_artists(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "andra"})
+        self.assertEqual(self.titles(response), ["Folk Evening"])
+        self.assertContains(response, "Folk Evening", count=1)
+        self.assertNotContains(response, "Punk Night")
+
+    def test_search_by_venue(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "nationalgalerie"})
+        self.assertEqual(self.titles(response), ["Folk Evening", "Farbe als Raum"])
+
+    def test_search_by_promoter(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "kreuzberg nights"})
+        self.assertEqual(self.titles(response), ["Punk Night"])
+
+    def test_search_combines_with_category(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "farbe", "category": "music"})
+        self.assertEqual(self.titles(response), [])
+        response = self.client.get(reverse("events:event_list"), {"q": "farbe", "category": "exhibition"})
+        self.assertEqual(self.titles(response), ["Farbe als Raum"])
+
+    def test_empty_state_and_clear_link(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "nothing here", "category": "music"})
+        self.assertContains(response, "Nothing found for “nothing here”.")
+        self.assertContains(response, 'href="/whats-on/?category=music"')
+
+    def test_query_is_escaped(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "<script>alert(1)</script>"})
+        self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
+        self.assertNotContains(response, "<script>alert(1)</script>")
+
+    def test_chips_keep_q(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "punk"})
+        chip = next(c for c in response.context["category_chips"] if c["label"] == "Exhibition")
+        self.assertEqual(chip["href"], "?q=punk&category=exhibition")
+
+    def test_form_keeps_filter_in_hidden_field(self):
+        response = self.client.get(reverse("events:event_list"), {"q": "punk", "category": "music"})
+        self.assertContains(response, '<input type="hidden" name="category" value="music">', html=True)
+        self.assertContains(response, 'type="search"')
+
+
 class SubmissionTests(TestCase):
     @classmethod
     def setUpTestData(cls):
