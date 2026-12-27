@@ -36,11 +36,54 @@ def _chips(request, param, options, all_label):
             query[param] = value
         if param == "city":
             query.pop("district", None)  # districts belong to a city
+        if param == "when":
+            query.pop("date", None)  # a picked date and a period exclude each other
         return f"?{query.urlencode()}" if query else request.path
 
     chips = [{"label": all_label, "href": href(""), "active": not current}]
     chips += [{"label": label, "href": href(value), "active": value == current} for value, label in options]
     return chips
+
+
+def _date_period(request, now):
+    """Start and end of the period asked for with `when` or `date`, and the picked day.
+
+    Unknown values and a date that is not YYYY-MM-DD are ignored.
+    """
+    local_now = timezone.localtime(now)
+    day = None
+    raw = request.GET.get("date", "")
+    if raw:
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d").date()
+            if day.strftime("%Y-%m-%d") != raw:
+                day = None
+            else:
+                start = timezone.make_aware(datetime.combine(day, time.min))
+                end = timezone.make_aware(datetime.combine(day + timedelta(days=1), time.min))
+                return start, end, day
+        except (ValueError, OverflowError):
+            day = None
+
+    when = request.GET.get("when", "")
+
+    if when == "today":
+        start = timezone.make_aware(datetime.combine(local_now.date(), time.min))
+        end = timezone.make_aware(datetime.combine(local_now.date() + timedelta(days=1), time.min))
+    elif when == "weekend":
+        weekday = local_now.weekday()
+        if weekday in (4, 5, 6) and (weekday != 4 or local_now.time() >= time(17, 0)):
+            friday = local_now.date() - timedelta(days=weekday - 4)
+            start = now
+        else:
+            friday = local_now.date() + timedelta(days=(4 - weekday) % 7)
+            start = timezone.make_aware(datetime.combine(friday, time(17, 0)))
+        end = timezone.make_aware(datetime.combine(friday + timedelta(days=3), time.min))
+    elif when == "week":
+        start, end = now, now + timedelta(days=7)
+    else:
+        return None, None, None
+    return start, end, None
 
 
 def event_list(request):
@@ -71,11 +114,30 @@ def event_list(request):
             | Q(promoter__name__icontains=q)
         ).distinct()
 
-    districts = venues.exclude(district="").order_by("district").values_list("district", flat=True).distinct()
     now = timezone.now()
+    begin, end, day = _date_period(request, now)
+    if begin is not None:
+        events = events.overlapping(begin, end)
+
+    districts = venues.exclude(district="").order_by("district").values_list("district", flat=True).distinct()
     query = request.GET.copy()
     query.pop("q", None)
     clear_search_url = f"{request.path}?{query.urlencode()}" if query else request.path
+    query = request.GET.copy()
+    query.pop("when", None)
+    query.pop("date", None)
+    clear_date_url = f"{request.path}?{query.urlencode()}" if query else request.path
+    requested_when = request.GET.get("when", "")
+    current_when = requested_when if requested_when in ("today", "weekend", "week") and not day else ""
+    when_chips = _chips(
+        request, "when", [("today", "Today"), ("weekend", "This weekend"), ("week", "Next 7 days")], "Any date"
+    )
+    if day:
+        for chip in when_chips:
+            chip["active"] = False
+    elif requested_when not in ("today", "weekend", "week"):
+        for chip, value in zip(when_chips, ("", "today", "weekend", "week")):
+            chip["active"] = not value
     return render(
         request,
         "events/event_list.html",
@@ -87,6 +149,11 @@ def event_list(request):
             "current_district": district,
             "q": q,
             "clear_search_url": clear_search_url,
+            "clear_date_url": clear_date_url,
+            "period_active": begin is not None,
+            "current_date": day.strftime("%Y-%m-%d") if day else "",
+            "current_when": current_when,
+            "when_chips": when_chips,
             "city_chips": _chips(request, "city", [(c.slug, c.name) for c in cities], "All cities")
             if len(cities) > 1
             else [],

@@ -2477,6 +2477,15 @@ summary::-webkit-details-marker {
     display: none;
   }
 
+  /* On the agenda the filter chips wrap: the periods and the date field belong together. */
+  .form-search:has(#event-search) ~ .filters {
+    flex-wrap: wrap;
+    margin-right: 0;
+    margin-left: 0;
+    padding: 0;
+    overflow-x: visible;
+  }
+
   .chip {
     flex: none;
   }
