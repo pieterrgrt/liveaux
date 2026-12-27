@@ -31,6 +31,7 @@ NAV = {
 PARENT = {
     "events:city_week": "events:this_week",
     "logbook:my_year": "logbook:mine",
+    "logbook:my_all": "logbook:mine",
     "library:index": "aux",
     "library:item": "library:browse",
     "library:list_detail": "library:lists",

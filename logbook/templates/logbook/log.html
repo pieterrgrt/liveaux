@@ -69,6 +69,7 @@
 {% if years %}
   <p class="chips-label">Year in review</p>
   <nav class="filters" aria-label="Year in review">
+    <a class="chip" href="{% if is_own %}{% url 'logbook:my_all' %}{% else %}{% url 'logbook:public_all' owner.pk %}{% endif %}">All years</a>
     {% for year in years %}<a class="chip" href="{% if is_own %}{% url 'logbook:my_year' year %}{% else %}{% url 'logbook:public_year' owner.pk year %}{% endif %}">{{ year }}</a>{% endfor %}
   </nav>
 {% endif %}

@@ -864,6 +864,165 @@ class YearTests(TestCase):
         self.assertContains(response, f'href="{reverse("library:public", args=[self.fan.pk])}"')
 
 
+class AllYearsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("all@example.com", "pw", display_name="All Fan", log_is_public=True)
+        cls.other = User.objects.create_user("other-all@example.com", "pw", display_name="Other Fan")
+        berlin = City.objects.create(name="Berlin", slug="berlin")
+        hamburg = City.objects.create(name="Hamburg", slug="hamburg")
+        so36 = Venue.objects.create(name="SO36", city=berlin)
+        lido = Venue.objects.create(name="Lido", city=berlin)
+        molotow = Venue.objects.create(name="Molotow", city=hamburg)
+        band = Artist.objects.create(name="Die Ärzte")
+        shows = [
+            ("Old one", so36, local(2023, 3, 1, 20), 6),
+            ("Old two", lido, local(2023, 7, 1, 20), 8),
+            ("New one", so36, local(2025, 3, 1, 20), 10),
+            ("New two", so36, local(2025, 4, 1, 20), None),
+            ("New three", molotow, local(2025, 5, 1, 20), 7),
+        ]
+        for title, venue, starts_at, rating in shows:
+            event = Event.objects.create(category=music(), title=title, venue=venue, starts_at=starts_at)
+            event.artists.add(band)
+            LogEntry.objects.create(user=cls.fan, event=event, rating=rating)
+        # Someone else's log does not count in the owner's overview.
+        LogEntry.objects.create(
+            user=cls.other, title="Not mine", venue_name="Paris hall", city_name="Paris", date=date(2025, 6, 1), rating=1
+        )
+
+    def test_totals_over_all_years(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_all"))
+        stats = response.context["stats"]
+        self.assertEqual(stats["count"], 5)
+        self.assertEqual(stats["venue_count"], 3)
+        self.assertEqual(stats["city_count"], 2)
+        self.assertEqual(stats["average_rating"], 7.8)
+        self.assertEqual([(c.slug, n) for c, n in stats["categories"]], [("music", 5)])
+        self.assertEqual(stats["top_venues"][0][:1] + stats["top_venues"][0][2:], ("SO36", 3))
+        self.assertEqual(stats["top_cities"], [("Berlin", 4), ("Hamburg", 1)])
+        self.assertEqual(stats["top_artists"][0][1], 5)
+        self.assertNotContains(response, "Paris hall")
+        self.assertNotContains(response, "Not mine")
+
+    def test_all_years_leaves_out_month_bar_and_previous_year(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_all"))
+        stats = response.context["stats"]
+        # Pinned choice: the month bar and the comparison with last year belong to one year.
+        self.assertEqual(stats["months"], [])
+        self.assertIsNone(stats["previous"])
+        self.assertIsNone(stats["busiest_month"])
+        # The busiest weekday does count over all years together (two Saturdays).
+        self.assertEqual(stats["busiest_weekday"], "Saturday")
+        self.assertNotContains(response, "Month by month")
+        self.assertNotContains(response, "Busiest month")
+        self.assertContains(response, "Most often on a Saturday")
+        self.assertContains(response, "Best of all time")
+
+    def test_year_rows_newest_first(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_all"))
+        rows = response.context["year_rows"]
+        self.assertEqual(
+            rows,
+            [
+                {"year": 2025, "count": 3, "average_rating": 8.5},
+                {"year": 2023, "count": 2, "average_rating": 7.0},
+            ],
+        )
+        content = response.content.decode()
+        self.assertLess(content.index('href="/me/log/2025/"'), content.index('href="/me/log/2023/"'))
+        self.assertNotContains(response, 'href="/me/log/2024/"')
+
+    def test_own_overview_counts_only_own_entries(self):
+        self.client.force_login(self.other)
+        response = self.client.get(reverse("logbook:my_all"))
+        self.assertEqual(response.context["stats"]["count"], 1)
+        self.assertEqual(response.context["year_rows"], [{"year": 2025, "count": 1, "average_rating": 1.0}])
+        self.assertNotContains(response, "SO36")
+
+    def test_empty_log(self):
+        empty = User.objects.create_user("empty-all@example.com", "pw", log_is_public=True)
+        self.client.force_login(empty)
+        response = self.client.get(reverse("logbook:my_all"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Nothing here yet")
+        self.assertNotContains(response, "Month by month")
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_all", args=[empty.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Nothing logged yet")
+
+    def test_private_log_of_another_is_404(self):
+        shy = User.objects.create_user("shy-all@example.com", "pw", display_name="Shy Fan")
+        LogEntry.objects.create(user=shy, title="Secret night", venue_name="Secret venue", date=date(2025, 1, 1))
+        url = reverse("logbook:public_all", args=[shy.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 404)
+        self.assertNotContains(response, "Secret night", status_code=404)
+        self.assertNotContains(response, "Shy Fan", status_code=404)
+        self.client.force_login(self.fan)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_hidden_log_of_suspended_account_is_404(self):
+        hidden = User.objects.create_user("hidden-all@example.com", "pw", display_name="Hidden Fan", log_is_public=True)
+        LogEntry.objects.create(user=hidden, title="Gone night", date=date(2025, 2, 1))
+        hidden.is_active = False
+        hidden.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(reverse("logbook:public_all", args=[hidden.pk])).status_code, 404)
+        self.assertEqual(
+            self.client.get(reverse("logbook:public_year", args=[hidden.pk, 2025])).status_code,
+            404,
+        )
+
+    def test_public_all_leaves_hidden_events_out(self):
+        secret = Venue.objects.create(name="Secret cellar", city=City.objects.get(slug="berlin"))
+        hidden = Event.objects.create(
+            category=music(), title="Hidden show", venue=secret, starts_at=local(2024, 6, 1, 20), is_hidden=True
+        )
+        LogEntry.objects.create(user=self.fan, event=hidden, rating=1)
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_all", args=[self.fan.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["stats"]["count"], 5)
+        self.assertEqual([row["year"] for row in response.context["year_rows"]], [2025, 2023])
+        self.assertNotContains(response, "Hidden show")
+        self.assertNotContains(response, "Secret cellar")
+        # The owner still sees it in their own overview.
+        self.client.force_login(self.fan)
+        own = self.client.get(reverse("logbook:my_all"))
+        self.assertEqual(own.context["stats"]["count"], 6)
+        self.assertEqual([row["year"] for row in own.context["year_rows"]], [2025, 2024, 2023])
+
+    def test_public_all_shows_owner_and_year_links(self):
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_all", args=[self.fan.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "All Fan's years in review")
+        self.assertContains(response, f'href="{reverse("logbook:public_year", args=[self.fan.pk, 2025])}"')
+        self.assertNotContains(response, "export.csv")
+        self.assertNotContains(response, "Edit")
+
+    def test_all_years_link_on_log_pages(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:mine"))
+        self.assertContains(response, f'href="{reverse("logbook:my_all")}"')
+        self.assertContains(response, "All years")
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]))
+        self.assertContains(response, f'href="{reverse("logbook:public_all", args=[self.fan.pk])}"')
+        self.assertContains(response, "All years")
+
+    def test_my_all_requires_login(self):
+        self.client.logout()
+        self.assertRedirects(
+            self.client.get(reverse("logbook:my_all")),
+            f"{reverse('account_login')}?next={reverse('logbook:my_all')}",
+        )
+
+
 class LogFilterTests(TestCase):
     @classmethod
     def setUpTestData(cls):
