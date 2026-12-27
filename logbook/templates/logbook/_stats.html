@@ -1,0 +1,6 @@
+<div class="stats">
+  <div class="stat"><span class="stat-number">{{ stats.count }}</span><span class="stat-label">event{{ stats.count|pluralize }}</span></div>
+  <div class="stat"><span class="stat-number">{{ stats.venue_count }}</span><span class="stat-label">venue{{ stats.venue_count|pluralize }}</span></div>
+  <div class="stat"><span class="stat-number">{{ stats.city_count }}</span><span class="stat-label">cit{{ stats.city_count|pluralize:"y,ies" }}</span></div>
+  <div class="stat"><span class="stat-number">{{ stats.average_rating|default:"–" }}</span><span class="stat-label">average rating</span></div>
+</div>
