@@ -312,6 +312,24 @@ class CalendarAndStatsTests(LibraryTestCase):
         text = ical.render([(date(2026, 1, 1), [{"uid": "a", "title": "x" * 200, "label": "Out", "detail": "", "url": "/"}])], "liveaux.eu")
         self.assertTrue(all(len(line.encode()) <= 75 for line in text.split("\r\n")))
 
+    def test_ical_render_feed_is_unchanged(self):
+        text = ical.render(
+            [(date(2026, 1, 1), [{"uid": "a", "title": "Some, Title; Here", "label": "Out", "detail": "Album", "url": "/library/item/1/"}])],
+            "liveaux.eu",
+        )
+        lines = text.replace("\r\n ", "").split("\r\n")
+        self.assertEqual(lines[0], "BEGIN:VCALENDAR")
+        self.assertIn("PRODID:-//liveaux//library//EN", lines)
+        self.assertIn("X-WR-CALNAME:liveaux", lines)
+        self.assertIn("UID:a@liveaux.eu", lines)
+        self.assertIn("DTSTART;VALUE=DATE:20260101", lines)
+        self.assertIn("DTEND;VALUE=DATE:20260102", lines)
+        self.assertIn("SUMMARY:Some\\, Title\\; Here", lines)
+        self.assertIn("DESCRIPTION:Out · Album", lines)
+        self.assertIn("URL:https://liveaux.eu/library/item/1/", lines)
+        self.assertFalse(any(line.startswith("LOCATION:") for line in lines))
+        self.assertTrue(text.endswith("END:VCALENDAR\r\n"))
+
     def test_streaks(self):
         today = timezone.localdate()
         days = {today, today - timedelta(days=1), today - timedelta(days=2), today - timedelta(days=10), today - timedelta(days=11)}

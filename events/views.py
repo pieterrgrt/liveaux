@@ -3,10 +3,12 @@ from datetime import datetime, time, timedelta
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.mail import mail_admins
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+
+from library import ical
 
 from .forms import EventSubmissionForm
 from .models import PAGE_MODELS, Category, City, Event, Venue
@@ -154,6 +156,15 @@ def event_detail(request, pk):
             "can_edit": event.can_edit(request.user),
         },
     )
+
+
+def event_ics(request, pk):
+    event = get_object_or_404(Event.objects.visible_to(request.user).select_related("venue__city"), pk=pk)
+    response = HttpResponse(
+        ical.render_event(event, host=request.get_host()), content_type="text/calendar; charset=utf-8"
+    )
+    response["Content-Disposition"] = f'attachment; filename="liveaux-{event.pk}.ics"'
+    return response
 
 
 def page_detail(request, kind, pk):
