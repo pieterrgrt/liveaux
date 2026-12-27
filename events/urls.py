@@ -11,6 +11,7 @@ urlpatterns = [
     path("submit/", views.submit_event, name="submit_event"),
     path("events/<int:pk>/", views.event_detail, name="event_detail"),
     path("events/<int:pk>/save/", views.toggle_save, name="toggle_save"),
+    path("events/<int:pk>/calendar.ics", views.event_ics, name="event_ics"),
     path("venues/<int:pk>/", views.page_detail, {"kind": "venue"}, name="venue_detail"),
     path("promoters/<int:pk>/", views.page_detail, {"kind": "promoter"}, name="promoter_detail"),
     path("artists/<int:pk>/", views.page_detail, {"kind": "artist"}, name="artist_detail"),

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import timedelta, timezone as dt_timezone
 
 from django.core import mail
 from django.test import TestCase
@@ -470,3 +470,76 @@ class CategoryAndRunTests(TestCase):
         self.assertRedirects(self.client.post(reverse("events:submit_event"), data), reverse("accounts:dashboard"))
         submission = EventSubmission.objects.get()
         self.assertEqual(submission.approve().category, self.exhibition)
+
+
+class EventIcsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        now = timezone.now()
+        cls.city = City.objects.create(name="Berlin", slug="berlin-ics")
+        cls.venue = Venue.objects.create(city=cls.city, name="SO36", address="Oranienstraße 190", district="Kreuzberg")
+        cls.event = Event.objects.create(
+            category=music(),
+            title="Punk, Folk; Night\nLive",
+            venue=cls.venue,
+            starts_at=now + timedelta(days=3),
+            description="A noisy evening.\nBring earplugs. " + "x" * 600,
+        )
+        cls.multi_day = Event.objects.create(
+            category=music(),
+            title="Long Exhibition",
+            venue=cls.venue,
+            starts_at=now + timedelta(days=4),
+            ends_at=now + timedelta(days=9),
+        )
+        cls.hidden = Event.objects.create(
+            category=music(), title="Secret", venue=cls.venue, starts_at=now + timedelta(days=5), is_hidden=True
+        )
+
+    def test_downloads_one_event_without_login(self):
+        response = self.client.get(reverse("events:event_ics", args=[self.event.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/calendar; charset=utf-8")
+        self.assertEqual(response["Content-Disposition"], f'attachment; filename="liveaux-{self.event.pk}.ics"')
+        body = response.content.decode()
+        self.assertTrue(body.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertEqual(body.count("BEGIN:VEVENT"), 1)
+        self.assertEqual(body.count("END:VCALENDAR"), 1)
+        self.assertIn(f"UID:event-{self.event.pk}@testserver", body)
+        expected_start = timezone.localtime(self.event.starts_at).astimezone(dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        expected_end = (self.event.starts_at + timedelta(hours=2)).astimezone(dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        self.assertIn(f"DTSTART:{expected_start}", body)
+        self.assertIn(f"DTEND:{expected_end}", body)
+        self.assertIn("LOCATION:SO36\\, Oranienstraße 190\\, Berlin", body)
+        self.assertIn("URL:https://testserver" + self.event.get_absolute_url(), body)
+        # Description is cut to 500 characters and escaped.
+        description = body.split("DESCRIPTION:", 1)[1].split("\r\n", 1)[0]
+        self.assertTrue(description.startswith("A noisy evening.\\nBring earplugs. "))
+        self.assertNotIn("x" * 500, body)
+
+    def test_title_is_escaped_and_lines_folded(self):
+        response = self.client.get(reverse("events:event_ics", args=[self.event.pk]))
+        raw = response.content
+        unfolded = raw.decode().replace("\r\n ", "")
+        self.assertIn("SUMMARY:Punk\\, Folk\\; Night\\nLive", unfolded)
+        self.assertIn("LOCATION:SO36\\, Oranienstraße 190\\, Berlin", unfolded)
+        for line in raw.split(b"\r\n"):
+            self.assertLessEqual(len(line), 75)
+
+    def test_multi_day_event_is_all_day(self):
+        response = self.client.get(reverse("events:event_ics", args=[self.multi_day.pk]))
+        body = response.content.decode()
+        start = timezone.localdate(self.multi_day.starts_at).strftime("%Y%m%d")
+        end = (timezone.localdate(self.multi_day.ends_at) + timedelta(days=1)).strftime("%Y%m%d")
+        self.assertIn(f"DTSTART;VALUE=DATE:{start}", body)
+        self.assertIn(f"DTEND;VALUE=DATE:{end}", body)
+        self.assertIn("SUMMARY:Long Exhibition", body)
+
+    def test_hidden_or_unknown_event_is_404(self):
+        self.assertEqual(self.client.get(reverse("events:event_ics", args=[self.hidden.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("events:event_ics", args=[999])).status_code, 404)
+
+    def test_event_page_has_calendar_button(self):
+        response = self.client.get(self.event.get_absolute_url())
+        self.assertContains(response, "Add to calendar")
+        self.assertContains(response, reverse("events:event_ics", args=[self.event.pk]))

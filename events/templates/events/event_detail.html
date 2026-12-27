@@ -41,6 +41,7 @@
 
     <div class="actions">
       {% if event.ticket_url %}<a class="button" href="{{ event.ticket_url }}" rel="noopener">Get tickets</a>{% endif %}
+      {% if not event.is_hidden %}<a class="button button-ghost" href="{% url 'events:event_ics' event.pk %}">Add to calendar</a>{% endif %}
       {% if event.has_started %}{% include "logbook/_attended_button.html" %}{% endif %}
       {# Save until it's over: an exhibition that is on now can still be saved for later. #}
       {% if not event.has_started or event.is_running %}{% include "events/_save_button.html" %}{% endif %}
