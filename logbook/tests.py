@@ -121,7 +121,8 @@ class LogbookTests(TestCase):
         self.assertEqual(response["Content-Disposition"], 'attachment; filename="liveaux-log.csv"')
         rows = list(csv.DictReader(io.StringIO(response.content.decode())))
         self.assertEqual(
-            list(rows[0].keys()), ["date", "date_end", "title", "category", "venue", "city", "rating", "note", "link"]
+            list(rows[0].keys()),
+            ["date", "date_end", "title", "category", "venue", "city", "rating", "note", "link", "with"],
         )
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["title"], "Friend's band")
@@ -183,6 +184,55 @@ class LogbookTests(TestCase):
         self.assertFalse(LogEntry.objects.filter(title="Bad link").exists())
         self.client.post(reverse("logbook:add"), {"title": "Bare", "date": yesterday.isoformat(), "link": "ra.co/tickets"})
         self.assertEqual(LogEntry.objects.get(title="Bare").link, "https://ra.co/tickets")
+
+    def test_companions_saved_shown_and_searched(self):
+        entry = LogEntry.objects.create(user=self.fan, event=self.past)
+        response = self.client.post(entry.get_edit_url(), {"rating": "9", "note": "Loud.", "companions": "Anna, Ben"})
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry.refresh_from_db()
+        self.assertEqual(entry.companions, "Anna, Ben")
+        page = self.client.get(reverse("logbook:mine"))
+        self.assertContains(page, '<p class="row-sub">With Anna, Ben</p>')
+        # The label on both forms is "With", without extra help text.
+        edit_page = self.client.get(entry.get_edit_url())
+        self.assertContains(edit_page, '>With <span class="optional">optional</span></label>')
+        self.assertContains(self.client.get(reverse("logbook:add")), '>With <span class="optional">optional</span></label>')
+        # A free entry saves it too.
+        yesterday = timezone.localdate() - timedelta(days=1)
+        self.client.post(
+            reverse("logbook:add"),
+            {"title": "Kinoabend", "date": yesterday.isoformat(), "companions": "Clara"},
+        )
+        self.assertEqual(LogEntry.objects.get(title="Kinoabend").companions, "Clara")
+        # Search finds an entry by companions, case doesn't matter.
+        found = self.client.get(reverse("logbook:mine"), {"q": "anna"})
+        self.assertEqual([e.display_title for e in found.context["entries"]], ["Punk Night"])
+        found = self.client.get(reverse("logbook:mine"), {"q": "ANNA"})
+        self.assertEqual([e.display_title for e in found.context["entries"]], ["Punk Night"])
+        found = self.client.get(reverse("logbook:mine"), {"q": "clara"})
+        self.assertEqual([e.display_title for e in found.context["entries"]], ["Kinoabend"])
+
+    def test_companions_stay_private(self):
+        LogEntry.objects.create(
+            user=self.fan,
+            title="Play",
+            date=timezone.localdate() - timedelta(days=1),
+            companions="Anna, Ben",
+        )
+        self.fan.log_is_public = True
+        self.fan.save()
+        year = (timezone.localdate() - timedelta(days=1)).year
+        # Own log shows it; public log, public year and all-years page don't.
+        self.assertContains(self.client.get(reverse("logbook:mine")), "With Anna, Ben")
+        self.client.logout()
+        public = self.client.get(reverse("logbook:public", args=[self.fan.pk]))
+        self.assertContains(public, "Play")
+        self.assertNotContains(public, "Anna, Ben")
+        public_year = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, year]))
+        self.assertContains(public_year, "Play")
+        self.assertNotContains(public_year, "Anna, Ben")
+        public_all = self.client.get(reverse("logbook:public_all", args=[self.fan.pk]))
+        self.assertNotContains(public_all, "Anna, Ben")
 
     def test_public_log_shows_link_domain(self):
         LogEntry.objects.create(user=self.fan, event=self.past, link="https://www.ra.co/events/123456789")
@@ -687,6 +737,23 @@ class ImportTests(TestCase):
         self.upload(exported.decode("utf-8"))
         self.assertEqual(self.fan.log_entries.count(), 2)
         self.assertEqual(self.client.get(url).content, exported)
+
+    def test_import_with_column_and_without(self):
+        self.upload("date,title,with\n2025-03-01,With them,\"Anna, Ben\"\n2025-03-02,Without\n")
+        self.assertEqual(
+            {e.title: e.companions for e in self.fan.log_entries.all()},
+            {"With them": "Anna, Ben", "Without": ""},
+        )
+        # An old export without the column still imports.
+        self.upload("date,title,category,venue,city,rating,note,link\n2025-03-03,Old file,music,SO36,Berlin,8,Loud,\n")
+        entry = LogEntry.objects.get(title="Old file")
+        self.assertEqual((entry.companions, entry.note), ("", "Loud"))
+
+    def test_export_contains_with(self):
+        LogEntry.objects.create(user=self.fan, title="Play", date=datetime(2025, 3, 1).date(), companions="Anna, Ben")
+        text = self.client.get(reverse("logbook:export_csv")).content.decode()
+        row = next(csv.DictReader(io.StringIO(text)))
+        self.assertEqual(row["with"], "Anna, Ben")
 
     def test_import_link_only_when_https(self):
         self.upload(
@@ -1642,7 +1709,10 @@ class DateEndTests(TestCase):
         LogEntry.objects.create(user=self.fan, event=self.past)
         text = self.client.get(reverse("logbook:export_csv")).content.decode()
         rows = list(csv.DictReader(io.StringIO(text)))
-        self.assertEqual(list(rows[0].keys()), ["date", "date_end", "title", "category", "venue", "city", "rating", "note", "link"])
+        self.assertEqual(
+            list(rows[0].keys()),
+            ["date", "date_end", "title", "category", "venue", "city", "rating", "note", "link", "with"],
+        )
         self.assertEqual((rows[0]["title"], rows[0]["date_end"]), ("Punk Night", ""))
         self.assertEqual((rows[1]["title"], rows[1]["date_end"]), ("Festival", "2025-08-14"))
 
