@@ -21,6 +21,7 @@
     {% endif %}
     {% if entry.display_venue or entry.display_city %}<p class="row-sub">{{ entry.display_venue }}{% if entry.display_venue and entry.display_city %} · {% endif %}{{ entry.display_city }}</p>{% endif %}
     {% if entry.note %}<p class="row-note">{{ entry.note }}</p>{% endif %}
+    {% if is_own and entry.companions %}<p class="row-sub">With {{ entry.companions }}</p>{% endif %}
     {% if entry.link %}<p class="row-sub"><a href="{{ entry.link }}" rel="noopener noreferrer nofollow ugc" target="_blank">{{ entry.link_label }}</a></p>{% endif %}
   </div>
   <div class="row-end">

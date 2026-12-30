@@ -78,6 +78,7 @@ class LogEntry(models.Model):
         help_text="1 to 10.",
     )
     note = models.CharField(max_length=280, blank=True)
+    companions = models.CharField(max_length=200, blank=True, default="")
     link = models.URLField(
         max_length=300,
         blank=True,
