@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import User
+from logbook.models import LogEntry
 
 from .models import Artist, Category, City, Event, EventSubmission, Membership, Promoter, Venue
 
@@ -98,6 +99,71 @@ class FanTests(TestCase):
         url = reverse("events:toggle_save", args=[self.event.pk])
         response = self.client.post(url, {"next": "//evil.example.com/"})
         self.assertRedirects(response, self.event.get_absolute_url())
+
+
+class VisitsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("visits@example.com", "pw")
+        cls.other = User.objects.create_user("othervisits@example.com", "pw")
+        cls.nobody = User.objects.create_user("novisits@example.com", "pw")
+        cls.venue = Venue.objects.create(city=berlin(), name="SO36")
+        cls.other_venue = Venue.objects.create(city=berlin(), name="Lido")
+        cls.artist = Artist.objects.create(name="Die Ärzte")
+        first = Event.objects.create(
+            category=music(), title="First", venue=cls.venue, starts_at=timezone.make_aware(datetime(2025, 5, 12, 20, 0))
+        )
+        second = Event.objects.create(
+            category=music(), title="Second", venue=cls.venue, starts_at=timezone.make_aware(datetime(2025, 6, 3, 20, 0))
+        )
+        elsewhere = Event.objects.create(
+            category=music(), title="Elsewhere", venue=cls.other_venue, starts_at=timezone.make_aware(datetime(2025, 6, 10, 20, 0))
+        )
+        first.artists.add(cls.artist)
+        second.artists.add(cls.artist)
+        cls.first, cls.second, cls.elsewhere = first, second, elsewhere
+        LogEntry.objects.create(user=cls.fan, event=first)
+        LogEntry.objects.create(user=cls.fan, event=second)
+        LogEntry.objects.create(user=cls.fan, event=elsewhere)
+        LogEntry.objects.create(user=cls.other, event=first)
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+
+    def test_venue_shows_count_and_last_date(self):
+        response = self.client.get(self.venue.get_absolute_url())
+        self.assertEqual(len(response.context["my_visits"]), 2)
+        self.assertContains(response, "You were here 2 times, last on 3 June 2025")
+        self.assertContains(response, f'href="{reverse("logbook:mine")}?zaal=SO36"')
+        self.assertEqual(response.context["my_visits_url"], f"{reverse('logbook:mine')}?zaal=SO36")
+
+    def test_free_entry_counts_for_venue_without_case(self):
+        LogEntry.objects.create(
+            user=self.fan, title="Kneipe", venue_name="so36", date=datetime(2025, 6, 15).date()
+        )
+        response = self.client.get(self.venue.get_absolute_url())
+        self.assertEqual(len(response.context["my_visits"]), 3)
+        self.assertContains(response, "You were here 3 times, last on 15 June 2025")
+
+    def test_artist_shows_count_and_last_date(self):
+        response = self.client.get(self.artist.get_absolute_url())
+        self.assertEqual(len(response.context["my_visits"]), 2)
+        self.assertContains(response, "You were here 2 times, last on 3 June 2025")
+        self.assertEqual(response.context["my_visits_url"], f"{reverse('logbook:mine')}?q=Die+%C3%84rzte")
+        self.assertContains(response, f'href="{reverse("logbook:mine")}?q=Die+%C3%84rzte"')
+
+    def test_anonymous_sees_no_visits(self):
+        self.client.logout()
+        for page in (self.venue, self.artist):
+            response = self.client.get(page.get_absolute_url())
+            self.assertNotIn("my_visits", response.context)
+            self.assertNotContains(response, "You were here")
+
+    def test_no_visits_shows_nothing(self):
+        self.client.force_login(self.nobody)
+        response = self.client.get(self.venue.get_absolute_url())
+        self.assertNotIn("my_visits", response.context)
+        self.assertNotContains(response, "You were here")
 
 
 class ManageTests(TestCase):

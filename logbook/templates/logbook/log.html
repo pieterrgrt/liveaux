@@ -54,6 +54,11 @@
       {% for c in city_chips %}<a class="chip{% if c.active %} active{% endif %}" href="{{ c.url }}">{{ c.label }}</a>{% endfor %}
     </nav>
   {% endif %}
+  {% if zaal %}
+    <nav class="filters" aria-label="Filter by venue">
+      <a class="chip active" href="{{ clear_zaal_url }}" aria-label="Remove venue filter">Venue: {{ zaal }} ×</a>
+    </nav>
+  {% endif %}
   {% if filtering %}<p class="page-meta"><a href="{{ clear_url }}">Clear filters</a></p>{% endif %}
 {% endif %}
 

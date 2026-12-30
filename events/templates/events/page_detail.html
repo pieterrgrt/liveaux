@@ -2,7 +2,7 @@
 
 {% block title %}{{ page.name }} — liveaux{% endblock %}
 
-{% block extra_head %}{% include "social/_meta.html" with title=page.name description=page.description|default:page.address %}{% endblock %}
+{% block extra_head %}{% if page.description %}{% include "social/_meta.html" with title=page.name description=page.description %}{% elif page.address %}{% include "social/_meta.html" with title=page.name description=page.address %}{% else %}{% include "social/_meta.html" with title=page.name %}{% endif %}{% endblock %}
 
 {% block content %}
 <a class="back" href="{% url 'events:event_list' %}">What's on</a>
@@ -34,6 +34,10 @@
     {% if page.description %}<div class="description">{{ page.description|linebreaks }}</div>{% endif %}
   </div>
 </article>
+
+{% if my_visits %}
+  <p class="page-meta"><a class="link-button" href="{{ my_visits_url }}">You were here {{ my_visits|length }} time{{ my_visits|length|pluralize }}, last on {{ my_visits.0.day|date:"j F Y" }}</a></p>
+{% endif %}
 
 <section class="month">
   <h2 class="month-heading">Coming up</h2>
