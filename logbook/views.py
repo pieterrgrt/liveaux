@@ -290,7 +290,7 @@ def _log_page(request, owner, is_own):
             for e in entries
             if any(
                 needle in (value or "").casefold()
-                for value in (e.display_title, e.display_venue, e.display_city, e.note)
+                for value in (e.display_title, e.display_venue, e.display_city, e.note, e.companions)
             )
         ]
     if oldest_first:

@@ -30,8 +30,8 @@ def suggestions_for(user_id):
 class LogEntryForm(forms.ModelForm):
     class Meta:
         model = LogEntry
-        fields = ["rating", "note", "link"]
-        labels = {"rating": "Your rating", "note": "Note", "link": "Link"}
+        fields = ["rating", "note", "companions", "link"]
+        labels = {"rating": "Your rating", "note": "Note", "companions": "With", "link": "Link"}
         widgets = {"note": forms.Textarea(attrs={"rows": 3, "maxlength": 280})}
         help_texts = {"note": "A few words to remember it by. Max 280 characters.", "link": LINK_HELP}
         field_classes = {"link": LinkField}
@@ -42,7 +42,7 @@ class FreeLogEntryForm(forms.ModelForm):
 
     class Meta:
         model = LogEntry
-        fields = ["title", "category", "venue_name", "city_name", "date", "date_end", "rating", "note", "link"]
+        fields = ["title", "category", "venue_name", "city_name", "date", "date_end", "rating", "note", "companions", "link"]
         labels = {
             "title": "What or who",
             "category": "Kind",
@@ -51,6 +51,7 @@ class FreeLogEntryForm(forms.ModelForm):
             "date_end": "End date",
             "rating": "Your rating",
             "note": "Note",
+            "companions": "With",
             "link": "Link",
         }
         widgets = {
