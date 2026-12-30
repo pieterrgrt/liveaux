@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from events.models import Category
 
-from .models import MAX_DATE_END_DAYS, LogEntry, validate_link
+from .models import MAX_DATE_END_DAYS, LogEntry, find_duplicate, validate_link
 
 MAX_ROWS = 5000
 DELIMITERS = ",;\t"
@@ -104,11 +104,11 @@ def _delimiter(text):
 
 
 def _logged(user):
-    """(day, title) of everything in the log. Agenda entries count too, so your own export doesn't double them."""
-    return {
-        (entry.day, entry.display_title.casefold())
-        for entry in LogEntry.objects.filter(user=user).select_related("event")
-    }
+    """The user's log entries by local day. Agenda entries count too, so your own export doesn't double them."""
+    by_day = {}
+    for entry in LogEntry.objects.filter(user=user).select_related("event__venue"):
+        by_day.setdefault(entry.day, []).append(entry)
+    return by_day
 
 
 def parse_csv(user, uploaded):
@@ -160,7 +160,7 @@ def parse_csv(user, uploaded):
             status, reason = INVALID, "no title"
         elif end_problem:
             status, reason = INVALID, end_problem
-        elif key in logged:
+        elif find_duplicate(user, title, None, day, entries=logged.get(day, ())):
             status, reason = DUPLICATE, "already in your log"
         elif key in in_file:
             status, reason = DUPLICATE, "same day and title as an earlier row"
@@ -198,7 +198,7 @@ def save_plan(user, plan):
             if row["status"] != NEW:
                 continue
             day = date.fromisoformat(row["date"])
-            if (day, row["title"].casefold()) in logged:
+            if find_duplicate(user, row["title"], None, day, entries=logged.get(day, ())):
                 continue
             written_end = row.get("date_end", "")
             entries.append(
