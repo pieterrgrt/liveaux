@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -6,10 +7,12 @@ from django.core.mail import mail_admins
 from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from library import ical
+from logbook.visits import visits_for
 
 from .forms import EventSubmissionForm
 from .models import PAGE_MODELS, Category, City, Event, Venue
@@ -252,16 +255,19 @@ def event_ics(request, pk):
 def page_detail(request, kind, pk):
     page = get_page(kind, pk)
     is_following = request.user.is_authenticated and page.followers.filter(pk=request.user.pk).exists()
-    return render(
-        request,
-        "events/page_detail.html",
-        {
-            "page": page,
-            "events": page.upcoming_events(),
-            "is_following": is_following,
-            "is_member": page.is_member(request.user),
-        },
-    )
+    context = {
+        "page": page,
+        "events": page.upcoming_events(),
+        "is_following": is_following,
+        "is_member": page.is_member(request.user),
+    }
+    if request.user.is_authenticated and kind in ("venue", "artist"):
+        my_visits = visits_for(request.user, kind, page)
+        if my_visits:
+            query = {"zaal": page.name} if kind == "venue" else {"q": page.name}
+            context["my_visits"] = my_visits
+            context["my_visits_url"] = f"{reverse('logbook:mine')}?{urlencode(query)}"
+    return render(request, "events/page_detail.html", context)
 
 
 def _back(request, fallback):

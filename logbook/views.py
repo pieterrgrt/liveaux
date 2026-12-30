@@ -151,7 +151,7 @@ def delete(request, pk):
 def _bulk_params(request):
     """The filters and page of the log, so a bulk action returns to the same view."""
     params = {}
-    for key in ("q", "soort", "stad", "jaar", "vanaf", "volgorde", "pagina"):
+    for key in ("q", "soort", "stad", "zaal", "jaar", "vanaf", "volgorde", "pagina"):
         value = request.GET.get(key, "").strip()[:100]
         if value:
             params[key] = value
@@ -254,24 +254,30 @@ def _log_page(request, owner, is_own):
     entries = all_entries
     years = _years(entries)
     q = request.GET.get("q", "").strip()[:100] if is_own else ""
-    soort = stad = ""
+    soort = stad = zaal = ""
     jaar = vanaf = None
     oldest_first = False
     if is_own:
         categories = {}
         cities = {}
+        venues = {}
         for e in all_entries:
             category = e.display_category
             if category:
                 categories[category.slug] = category.name
             if e.display_city:
                 cities.setdefault(e.display_city.casefold(), e.display_city)
+            if e.display_venue:
+                venues.setdefault(e.display_venue.casefold(), e.display_venue)
         soort = request.GET.get("soort", "").strip()
         if soort not in categories:
             soort = ""
         stad = request.GET.get("stad", "").strip()[:100]
         if stad.casefold() not in cities:
             stad = ""
+        zaal = request.GET.get("zaal", "").strip()[:100]
+        if zaal.casefold() not in venues:
+            zaal = ""
         jaar = _int_param(request, "jaar", 1900, 9999)
         vanaf = _int_param(request, "vanaf", 1, 10)
         oldest_first = request.GET.get("volgorde") == "oud"
@@ -279,6 +285,8 @@ def _log_page(request, owner, is_own):
             entries = [e for e in entries if e.display_category and e.display_category.slug == soort]
         if stad:
             entries = [e for e in entries if e.display_city.casefold() == stad.casefold()]
+        if zaal:
+            entries = [e for e in entries if e.display_venue and e.display_venue.casefold() == zaal.casefold()]
         if jaar:
             entries = [e for e in entries if e.year == jaar]
         if vanaf:
@@ -305,12 +313,12 @@ def _log_page(request, owner, is_own):
     entries = entries[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
     selecting = is_own and request.GET.get("select") == "1" and bool(entries)
 
-    params = {"q": q, "soort": soort, "stad": stad, "jaar": jaar, "vanaf": vanaf, "volgorde": "oud" if oldest_first else ""}
+    params = {"q": q, "soort": soort, "stad": stad, "zaal": zaal, "jaar": jaar, "vanaf": vanaf, "volgorde": "oud" if oldest_first else ""}
     page_params = {**params, "pagina": page if page > 1 else None}
     return_query = _page_url(page_params)
     if return_query == "?":
         return_query = ""
-    filtering = bool(soort or stad or jaar or vanaf)
+    filtering = bool(soort or stad or zaal or jaar or vanaf)
     context = {
         "owner": owner,
         "entries": entries,
@@ -318,6 +326,7 @@ def _log_page(request, owner, is_own):
         "years": years,
         "is_own": is_own,
         "q": q,
+        "zaal": zaal,
         "filtering": filtering,
         "oldest_first": oldest_first,
         "sort_url": _page_url(params, volgorde="" if oldest_first else "oud"),
@@ -342,6 +351,7 @@ def _log_page(request, owner, is_own):
         context["category_chips"] = chips(category_options, "soort", soort) if len(category_options) > 1 else []
         context["city_chips"] = chips(city_options, "stad", stad) if len(city_options) > 1 else []
         context["clear_url"] = _page_url({"q": q, "volgorde": params["volgorde"]})
+        context["clear_zaal_url"] = _page_url(params, zaal="")
         context["select_url"] = _page_url(params, select="1", pagina=page if page > 1 else None)
         context["cancel_url"] = return_query or reverse("logbook:mine")
         if selecting:
