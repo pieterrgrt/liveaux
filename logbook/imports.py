@@ -1,7 +1,7 @@
 """Import free log entries from a CSV file, in two steps: read the file into a plan, then save the plan.
 
-Same columns as the log's own export: date, date_end, title, category, venue, city, rating, note, link.
-Only date and title are required; unknown columns are ignored. A file without date_end still imports.
+Same columns as the log's own export: date, date_end, title, category, venue, city, rating, note, link, with.
+Only date and title are required; unknown columns are ignored. A file without date_end or with still imports.
 A link that isn't https is left out.
 """
 
@@ -178,6 +178,7 @@ def parse_csv(user, uploaded):
                 "city": _clean_field("city_name", cell("city")),
                 "rating": _rating(cell("rating")),
                 "note": _clean_field("note", cell("note")),
+                "companions": _clean_field("companions", cell("with")),
                 "link": _link(cell("link")),
                 "status": status,
                 "reason": reason,
@@ -212,6 +213,7 @@ def save_plan(user, plan):
                     date_end=date.fromisoformat(written_end) if written_end else None,
                     rating=row["rating"],
                     note=row["note"],
+                    companions=row.get("companions", ""),
                     link=row.get("link", ""),
                 )
             )
