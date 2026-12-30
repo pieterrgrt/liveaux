@@ -444,6 +444,101 @@ class LogbookTests(TestCase):
         self.assertNotContains(self.client.get(reverse("accounts:dashboard")), "Were you there?")
 
 
+class DuplicateEntryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("dup@example.com", "pw")
+        cls.other = User.objects.create_user("other-dup@example.com", "pw")
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+        self.day = timezone.localdate() - timedelta(days=1)
+
+    def add(self, title="Kneipe night", venue="Kneipe Eck", day=None, **extra):
+        data = {"title": title, "venue_name": venue, "city_name": "Berlin", "date": (day or self.day).isoformat()}
+        data.update(extra)
+        return self.client.post(reverse("logbook:add"), data)
+
+    def test_duplicate_warns_and_is_not_saved(self):
+        self.assertRedirects(self.add(), reverse("logbook:mine"))
+        entry = LogEntry.objects.get()
+        response = self.add(rating="8")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You already logged this on")
+        self.assertContains(response, f'href="{entry.get_edit_url()}"')
+        self.assertContains(response, "Save anyway")
+        self.assertContains(response, 'name="confirm_duplicate" value="1"')
+        self.assertEqual(LogEntry.objects.count(), 1)
+
+    def test_confirm_duplicate_saves(self):
+        self.add()
+        response = self.add(confirm_duplicate="1")
+        self.assertRedirects(response, reverse("logbook:mine"))
+        self.assertEqual(LogEntry.objects.count(), 2)
+
+    def test_confirm_duplicate_with_another_opens_the_next_form(self):
+        self.add()
+        response = self.add(another="1")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You already logged this on")
+        self.assertEqual(LogEntry.objects.count(), 1)
+        response = self.add(another="1", confirm_duplicate="1")
+        expected = f"{reverse('logbook:add')}?{urlencode({'date': self.day.isoformat(), 'venue': 'Kneipe Eck', 'city': 'Berlin'})}"
+        self.assertRedirects(response, expected)
+        self.assertEqual(LogEntry.objects.count(), 2)
+
+    def test_case_insensitive_duplicate(self):
+        self.add(title="Kneipe Night", venue="Kneipe Eck")
+        self.assertContains(self.add(title="kneipe night", venue="kneipe eck"), "You already logged this on")
+        self.assertEqual(LogEntry.objects.count(), 1)
+
+    def test_other_day_venue_or_user_does_not_warn(self):
+        self.add()
+        self.assertRedirects(self.add(day=self.day - timedelta(days=1)), reverse("logbook:mine"))
+        self.assertRedirects(self.add(venue="Lido"), reverse("logbook:mine"))
+        self.assertEqual(self.fan.log_entries.count(), 3)
+        self.client.force_login(self.other)
+        self.assertRedirects(self.add(), reverse("logbook:mine"))
+        self.assertEqual(self.other.log_entries.count(), 1)
+        self.assertEqual(self.fan.log_entries.count(), 3)
+
+    def test_multiday_and_another_day_at_the_same_place(self):
+        self.assertRedirects(
+            self.add(title="Festival", day=date(2025, 8, 12), date_end="2025-08-14"),
+            reverse("logbook:mine"),
+        )
+        self.assertRedirects(self.add(title="Festival", day=date(2025, 8, 13)), reverse("logbook:mine"))
+        self.assertEqual(LogEntry.objects.count(), 2)
+
+    def test_edit_without_change_does_not_warn(self):
+        entry = LogEntry.objects.create(user=self.fan, title="Band", venue_name="SO36", date=self.day)
+        # Another entry with the same title, venue and date doesn't matter when none of those change.
+        LogEntry.objects.create(user=self.fan, title="band", venue_name="so36", date=self.day)
+        response = self.client.post(
+            entry.get_edit_url(), {"title": "Band", "venue_name": "SO36", "date": self.day.isoformat(), "rating": "9"}
+        )
+        self.assertRedirects(response, reverse("logbook:mine"))
+        entry.refresh_from_db()
+        self.assertEqual(entry.rating, 9)
+
+    def test_edit_to_duplicate_warns_until_confirmed(self):
+        first = LogEntry.objects.create(user=self.fan, title="Band", venue_name="SO36", date=self.day)
+        second = LogEntry.objects.create(
+            user=self.fan, title="Play", venue_name="Lido", date=self.day - timedelta(days=1)
+        )
+        data = {"title": "Play", "venue_name": "Lido", "date": (self.day - timedelta(days=1)).isoformat()}
+        response = self.client.post(first.get_edit_url(), {**data, "rating": "7"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You already logged this on")
+        self.assertContains(response, f'href="{second.get_edit_url()}"')
+        first.refresh_from_db()
+        self.assertEqual((first.title, first.venue_name, first.date), ("Band", "SO36", self.day))
+        response = self.client.post(first.get_edit_url(), {**data, "confirm_duplicate": "1"})
+        self.assertRedirects(response, reverse("logbook:mine"))
+        first.refresh_from_db()
+        self.assertEqual((first.title, first.venue_name, first.date), ("Play", "Lido", self.day - timedelta(days=1)))
+
+
 class ImportTests(TestCase):
     @classmethod
     def setUpTestData(cls):
