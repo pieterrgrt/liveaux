@@ -81,7 +81,7 @@ class LogbookTests(TestCase):
         self.assertEqual((entry.title, entry.day, entry.rating), ("Friend's band", yesterday, 8))
         page = self.client.get(reverse("logbook:mine"))
         self.assertContains(page, "Friend&#x27;s band")
-        self.assertContains(page, "Kneipe Eck · Berlin")
+        self.assertContains(page, '<a href="?zaal=Kneipe%20Eck">Kneipe Eck</a> · Berlin')
         # Editing uses the same free form; deleting works too.
         self.client.post(entry.get_edit_url(), {"title": "Friend's band", "date": yesterday.isoformat(), "rating": "9"})
         entry.refresh_from_db()
@@ -1112,6 +1112,63 @@ class LogFilterTests(TestCase):
         self.seed()
         response = self.client.get(self.url, {"jaar": "abc", "vanaf": "99", "soort": "nope", "stad": "Atlantis"})
         self.assertEqual(self.titles(response), ["C", "B", "A"])
+        self.assertEqual(self.titles(self.client.get(self.url, {"zaal": "Atlantis"})), ["C", "B", "A"])
+
+    def test_venue_filter(self):
+        LogEntry.objects.create(user=self.fan, title="A", venue_name="SO36", city_name="Berlin", date=datetime(2020, 1, 5).date())
+        LogEntry.objects.create(user=self.fan, title="B", venue_name="so36", city_name="Berlin", date=datetime(2021, 2, 6).date())
+        LogEntry.objects.create(user=self.fan, title="C", venue_name="Lido", city_name="Berlin", date=datetime(2021, 3, 7).date())
+        response = self.client.get(self.url, {"zaal": "SO36"})
+        self.assertEqual(self.titles(response), ["B", "A"])
+        self.assertEqual(response.context["zaal"], "SO36")
+        self.assertEqual(self.titles(self.client.get(self.url, {"zaal": "so36"})), ["B", "A"])
+        self.assertEqual(self.titles(self.client.get(self.url, {"zaal": "SO36", "q": "C"})), [])
+        self.assertContains(response, "Clear filters")
+        # No chips for venues; an active line with the venue and a link to remove it.
+        self.assertFalse(response.context.get("venue_chips"))
+        self.assertContains(response, "Venue: SO36 ×")
+        self.assertContains(response, 'aria-label="Remove venue filter"')
+        self.assertEqual(response.context["clear_zaal_url"], "?")
+        self.assertContains(response, 'href="?"')
+
+    def test_venue_link_in_row_only_in_own_log(self):
+        LogEntry.objects.create(user=self.fan, title="A", venue_name="SO36", city_name="Berlin", date=datetime(2020, 1, 5).date())
+        response = self.client.get(self.url)
+        self.assertContains(response, '<a href="?zaal=SO36">SO36</a>')
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]))
+        self.assertNotContains(response, '<a href="?zaal=SO36">')
+        self.assertContains(response, "SO36")
+        self.assertNotContains(response, "Remove venue filter")
+        # A filter in the URL is ignored on a public log.
+        response = self.client.get(reverse("logbook:public", args=[self.fan.pk]), {"zaal": "SO36"})
+        self.assertEqual(self.titles(response), ["A"])
+        self.assertNotContains(response, "Venue: ")
+
+    def test_venue_filter_keeps_paging_and_other_filters(self):
+        for i in range(101):
+            LogEntry.objects.create(
+                user=self.fan,
+                title=f"E{i}",
+                venue_name="SO36",
+                city_name="Berlin",
+                date=datetime(2020, 1, 1).date() + timedelta(days=i),
+            )
+        LogEntry.objects.create(user=self.fan, title="Other", venue_name="Lido", city_name="Berlin", date=datetime(2023, 1, 1).date())
+        response = self.client.get(self.url, {"zaal": "SO36"})
+        self.assertEqual(response.context["total"], 101)
+        self.assertContains(response, "Next")
+        self.assertIn("zaal=SO36", response.context["next_url"])
+        next_page = self.client.get(self.url, {"zaal": "SO36", "pagina": "2"})
+        self.assertEqual([e.display_title for e in next_page.context["entries"]], ["E0"])
+        self.assertIn("zaal=SO36", next_page.context["prev_url"])
+        combined = self.client.get(self.url, {"zaal": "SO36", "stad": "Berlin", "jaar": "2020"})
+        self.assertEqual(combined.context["total"], 101)
+        self.assertIn("zaal=SO36", combined.context["next_url"])
+        self.assertEqual(combined.context["clear_zaal_url"], "?stad=Berlin&jaar=2020")
+        self.assertEqual(combined.context["clear_url"], "?")
 
 
 class DeleteAndExportTests(TestCase):
