@@ -18,7 +18,7 @@ from library.models import Play
 
 from . import exports, imports, shareimage
 from .forms import BulkLogForm, DeleteLogForm, FreeLogEntryForm, LogEntryForm, LogImportForm, suggestions_for
-from .models import LogEntry
+from .models import LogEntry, find_duplicate
 
 IMPORT_PROBLEMS = 20  # skipped rows shown before an import
 
@@ -81,7 +81,12 @@ def add(request):
         if parsed_date:
             initial["date"] = parsed_date
     form = FreeLogEntryForm(request.POST or None, instance=LogEntry(user=request.user), initial=initial)
+    duplicate = None
     if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        duplicate = find_duplicate(request.user, data["title"], data["venue_name"], data["date"])
+        if duplicate and request.POST.get("confirm_duplicate") != "1":
+            return render(request, "logbook/entry_form.html", {"form": form, "entry": None, "duplicate": duplicate})
         entry = form.save()
         messages.success(request, f"{entry.title} is in your log.")
         if request.POST.get("another"):
@@ -89,7 +94,7 @@ def add(request):
             query = urlencode({key: value for key, value in params.items() if value})
             return redirect(f"{reverse('logbook:add')}?{query}")
         return redirect("logbook:mine")
-    return render(request, "logbook/entry_form.html", {"form": form, "entry": None})
+    return render(request, "logbook/entry_form.html", {"form": form, "entry": None, "duplicate": duplicate})
 
 
 @login_required
@@ -130,12 +135,23 @@ def import_view(request):
 def edit(request, pk):
     entry = get_object_or_404(LogEntry.objects.select_related("event__venue"), pk=pk, user=request.user)
     form_class = FreeLogEntryForm if entry.is_free else LogEntryForm
+    original = (entry.title, entry.venue_name, entry.date)
     form = form_class(request.POST or None, instance=entry)
+    duplicate = None
     if request.method == "POST" and form.is_valid():
+        if entry.is_free:
+            data = form.cleaned_data
+            changed = (data["title"], data["venue_name"], data["date"]) != original
+            if changed:
+                duplicate = find_duplicate(
+                    request.user, data["title"], data["venue_name"], data["date"], exclude_pk=entry.pk
+                )
+        if duplicate and request.POST.get("confirm_duplicate") != "1":
+            return render(request, "logbook/entry_form.html", {"form": form, "entry": entry, "duplicate": duplicate})
         form.save()
         messages.success(request, "Saved.")
         return redirect("logbook:mine")
-    return render(request, "logbook/entry_form.html", {"form": form, "entry": entry})
+    return render(request, "logbook/entry_form.html", {"form": form, "entry": entry, "duplicate": duplicate})
 
 
 @login_required

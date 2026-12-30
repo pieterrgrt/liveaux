@@ -1,9 +1,11 @@
+from datetime import datetime, time, timedelta
 from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
 from django.db import models
+from django.db.models import Q
 from django.db.models.functions import Coalesce, TruncDate
 from django.urls import reverse
 from django.utils import formats, timezone
@@ -153,3 +155,38 @@ class LogEntry(models.Model):
 
     def get_edit_url(self):
         return reverse("logbook:edit", args=[self.pk])
+
+
+def find_duplicate(user, title, venue_name, date, exclude_pk=None, entries=None):
+    """The user's log entry on `date` with the same title and venue, ignoring case.
+
+    With `venue_name` None the venue is not compared, as in an import.
+    `entries` may be the user's entries already loaded (grouped by day) instead of a query per row.
+    """
+    if not title or not date:
+        return None
+    title_key = title.strip().casefold()
+    venue_key = None if venue_name is None else venue_name.strip().casefold()
+    if entries is None:
+        tz = timezone.get_current_timezone()
+        start = timezone.make_aware(datetime.combine(date, time.min), tz)
+        end = timezone.make_aware(datetime.combine(date + timedelta(days=1), time.min), tz)
+        entries = (
+            LogEntry.objects.filter(user=user)
+            .filter(
+                Q(event__isnull=True, date=date)
+                | Q(event__isnull=False, event__starts_at__gte=start, event__starts_at__lt=end)
+            )
+            .select_related("event__venue")
+        )
+    for entry in entries:
+        if exclude_pk is not None and entry.pk == exclude_pk:
+            continue
+        if entry.day != date:
+            continue
+        if (entry.display_title or "").strip().casefold() != title_key:
+            continue
+        if venue_key is not None and (entry.display_venue or "").strip().casefold() != venue_key:
+            continue
+        return entry
+    return None
