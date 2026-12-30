@@ -22,13 +22,23 @@
 
 <form class="form" method="post">
   {% csrf_token %}
+  {% if duplicate %}
+  <div class="form-errors" role="alert">
+    <p>You already logged this on <a href="{{ duplicate.get_edit_url }}">{{ duplicate.day|date:"l j F Y" }}</a>.</p>
+  </div>
+  <input type="hidden" name="confirm_duplicate" value="1">
+  {% endif %}
   {% include "_form_fields.html" %}
   {% with s=form.suggestions %}{% if s %}
   <datalist id="venue-suggestions">{% for name in s.venues %}<option value="{{ name }}">{% endfor %}</datalist>
   <datalist id="city-suggestions">{% for name in s.cities %}<option value="{{ name }}">{% endfor %}</datalist>
   {% endif %}{% endwith %}
   <div class="form-actions">
+    {% if duplicate %}
+    <button type="submit" class="button">Save anyway</button>
+    {% else %}
     <button type="submit" class="button">{% if entry %}Save{% else %}Add to my log{% endif %}</button>
+    {% endif %}
     {% if not entry %}<button type="submit" name="another" value="1" class="link-button">Add and log another</button>{% endif %}
     {% if entry.event %}<a class="link-button" href="{{ entry.event.get_absolute_url }}">View event</a>{% endif %}
     {% if entry and not entry.event and entry.venue_name %}<a class="link-button" href="{% url 'logbook:add' %}?venue={{ entry.venue_name|urlencode }}&amp;city={{ entry.city_name|urlencode }}">Log another evening here</a>{% endif %}
