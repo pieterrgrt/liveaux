@@ -291,6 +291,89 @@ class CityWeekTests(TestCase):
         self.assertNotContains(response, "Kreuzberg")
 
 
+class HomeCityTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        now = timezone.now()
+        cls.fan = User.objects.create_user("home@example.com", "pw")
+        cls.berlin = berlin()
+        cls.hamburg = City.objects.create(name="Hamburg", slug="hamburg")
+        so36 = Venue.objects.create(city=cls.berlin, name="SO36", district="Kreuzberg")
+        molotow = Venue.objects.create(city=cls.hamburg, name="Molotow", district="St. Pauli")
+        Event.objects.create(category=music(), title="Punk Night", venue=so36, starts_at=now + timedelta(days=2))
+        Event.objects.create(category=music(), title="Garage Night", venue=molotow, starts_at=now + timedelta(days=2))
+
+    def setUp(self):
+        self.client.force_login(self.fan)
+
+    def titles(self, response):
+        return [e.title for e in response.context["events"]] + [e.title for e in response.context["on_now"]]
+
+    def set_home_city(self, city):
+        self.fan.home_city = city
+        self.fan.save(update_fields=["home_city"])
+
+    def test_agenda_opens_on_home_city(self):
+        self.set_home_city(self.hamburg)
+        response = self.client.get(reverse("events:event_list"))
+        self.assertEqual(self.titles(response), ["Garage Night"])
+        self.assertEqual(response.context["current_city"], self.hamburg)
+        all_chip = next(c for c in response.context["city_chips"] if c["label"] == "All cities")
+        self.assertEqual(all_chip["href"], "?city=")
+        self.assertFalse(all_chip["active"])
+        hamburg_chip = next(c for c in response.context["city_chips"] if c["label"] == "Hamburg")
+        self.assertTrue(hamburg_chip["active"])
+
+    def test_agenda_without_home_city_shows_all_cities(self):
+        response = self.client.get(reverse("events:event_list"))
+        self.assertEqual(self.titles(response), ["Punk Night", "Garage Night"])
+        self.assertIsNone(response.context["current_city"])
+
+    def test_empty_city_in_url_shows_all_cities(self):
+        self.set_home_city(self.hamburg)
+        response = self.client.get(reverse("events:event_list"), {"city": ""})
+        self.assertEqual(self.titles(response), ["Punk Night", "Garage Night"])
+        self.assertIsNone(response.context["current_city"])
+
+    def test_other_city_in_url_wins_over_home_city(self):
+        self.set_home_city(self.hamburg)
+        response = self.client.get(reverse("events:event_list"), {"city": "berlin"})
+        self.assertEqual(self.titles(response), ["Punk Night"])
+        self.assertEqual(response.context["current_city"], self.berlin)
+
+    def test_logged_out_ignores_home_city(self):
+        self.set_home_city(self.hamburg)
+        self.client.logout()
+        response = self.client.get(reverse("events:event_list"))
+        self.assertEqual(self.titles(response), ["Punk Night", "Garage Night"])
+        self.assertIsNone(response.context["current_city"])
+
+    def test_week_goes_to_home_city(self):
+        self.set_home_city(self.hamburg)
+        self.assertRedirects(self.client.get(reverse("events:this_week")), reverse("events:city_week", args=["hamburg"]))
+
+    def test_week_without_home_city_goes_to_first_city(self):
+        response = self.client.get(reverse("events:this_week"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(response["Location"], (reverse("events:city_week", args=["berlin"]), reverse("events:city_week", args=["hamburg"])))
+        # Berlin comes first alphabetically.
+        self.assertRedirects(response, reverse("events:city_week", args=["berlin"]))
+
+    def test_week_logged_out_goes_to_first_city(self):
+        self.set_home_city(self.hamburg)
+        self.client.logout()
+        self.assertRedirects(self.client.get(reverse("events:this_week")), reverse("events:city_week", args=["berlin"]))
+
+    def test_deleting_home_city_clears_setting_without_error(self):
+        amsterdam = City.objects.create(name="Amsterdam", slug="amsterdam")
+        self.set_home_city(amsterdam)
+        amsterdam.delete()
+        self.fan.refresh_from_db()
+        self.assertIsNone(self.fan.home_city)
+        self.assertEqual(self.client.get(reverse("events:event_list")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("events:this_week")).status_code, 302)
+
+
 class SearchTests(TestCase):
     @classmethod
     def setUpTestData(cls):

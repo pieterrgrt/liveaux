@@ -25,18 +25,21 @@ def get_page(kind, pk):
     return get_object_or_404(model, pk=pk)
 
 
-def _chips(request, param, options, all_label):
+def _chips(request, param, options, all_label, current=None):
     """Filter links that change one query parameter and keep the others.
 
     `options` are (value, label) pairs. Returns dicts with label, href and active for the template.
     """
-    current = request.GET.get(param, "")
+    if current is None:
+        current = request.GET.get(param, "")
 
     def href(value):
         query = request.GET.copy()
         query.pop(param, None)
         if value:
             query[param] = value
+        elif param == "city":
+            query[param] = ""  # an explicit empty city turns off the home city
         if param == "city":
             query.pop("district", None)  # districts belong to a city
         if param == "when":
@@ -94,7 +97,13 @@ def event_list(request):
     cities = City.objects.all()
     categories = Category.objects.all()
 
-    city = cities.filter(slug=request.GET.get("city", "")).first()
+    if "city" in request.GET:
+        city_slug = request.GET.get("city", "")
+    elif request.user.is_authenticated and request.user.home_city_id:
+        city_slug = request.user.home_city.slug
+    else:
+        city_slug = ""
+    city = cities.filter(slug=city_slug).first()
     venues = Venue.objects.all()
     if city:
         events = events.filter(venue__city=city)
@@ -157,7 +166,13 @@ def event_list(request):
             "current_date": day.strftime("%Y-%m-%d") if day else "",
             "current_when": current_when,
             "when_chips": when_chips,
-            "city_chips": _chips(request, "city", [(c.slug, c.name) for c in cities], "All cities")
+            "city_chips": _chips(
+                request,
+                "city",
+                [(c.slug, c.name) for c in cities],
+                "All cities",
+                current=city.slug if city else "",
+            )
             if len(cities) > 1
             else [],
             "category_chips": _chips(request, "category", [(c.slug, c.name) for c in categories], "Everything"),
@@ -169,8 +184,12 @@ def event_list(request):
 
 
 def this_week(request):
-    """/week/ goes to the first city; there is always at least one once venues exist."""
-    city = City.objects.first()
+    """/week/ goes to your home city when you have one, else the first city."""
+    city = None
+    if request.user.is_authenticated and request.user.home_city_id:
+        city = request.user.home_city
+    if city is None:
+        city = City.objects.first()
     if city is None:
         return redirect("events:event_list")
     return redirect(city)

@@ -11,9 +11,13 @@ from .models import User
 class ProfileForm(forms.ModelForm):
     class Meta:
         model = User
-        fields = ["display_name", "log_is_public", "library_is_public"]
+        fields = ["display_name", "home_city", "log_is_public", "library_is_public"]
         labels = {"display_name": "Name"}
         help_texts = {"display_name": "Shown to people you manage pages with, and on your log, library and lists if you make them public."}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["home_city"].empty_label = "No preference"
 
 
 class DeleteAccountForm(forms.Form):

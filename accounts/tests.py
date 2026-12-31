@@ -83,6 +83,20 @@ class SettingsTests(TestCase):
         self.assertEqual(user.display_name, "Pieter")
         self.assertEqual(str(user), "Pieter")
 
+    def test_home_city_is_shown_and_saved(self):
+        hamburg = City.objects.create(name="Hamburg", slug="hamburg")
+        user = User.objects.create_user("fan@example.com", "pw")
+        self.client.force_login(user)
+        page = self.client.get(reverse("accounts:settings"))
+        self.assertContains(page, "Home city")
+        self.assertContains(page, "No preference")
+        self.client.post(reverse("accounts:settings"), {"display_name": "Pieter", "home_city": hamburg.pk})
+        user.refresh_from_db()
+        self.assertEqual(user.home_city, hamburg)
+        self.client.post(reverse("accounts:settings"), {"display_name": "Pieter", "home_city": ""})
+        user.refresh_from_db()
+        self.assertIsNone(user.home_city)
+
 
 class PrivacyTests(TestCase):
     def setUp(self):
