@@ -583,6 +583,94 @@ class DateFilterTests(TestCase):
         self.assertContains(response, 'aria-label="Filter by date"')
 
 
+class PriceFilterTests(TestCase):
+    """Filtering the agenda by price: free, up to €10, up to €25."""
+
+    @classmethod
+    def setUpTestData(cls):
+        now = timezone.now()
+        cls.city = berlin()
+        cls.hamburg = City.objects.create(name="Hamburg", slug="hamburg")
+        so36 = Venue.objects.create(city=cls.city, name="SO36", district="Kreuzberg")
+        molotow = Venue.objects.create(city=cls.hamburg, name="Molotow", district="St. Pauli")
+        exhibition = Category.objects.get(slug="exhibition")
+
+        def event(title, price, venue=so36, category=None):
+            return Event.objects.create(
+                category=category or music(),
+                title=title,
+                venue=venue,
+                starts_at=now + timedelta(days=2),
+                price=price,
+            )
+
+        event("Free Show", 0)
+        event("Cheap Show", 5)
+        event("Ten Euro Show", 10)
+        event("Ten Fifty Show", "10.50")
+        event("Twenty Five Show", 25)
+        event("Twenty Six Show", "25.50")
+        event("Unknown Price Show", None)
+        event("Hamburg Free Show", 0, venue=molotow)
+        event("Free Exhibition", 0, category=exhibition)
+
+    def get(self, params=None):
+        return self.client.get(reverse("events:event_list"), params or {})
+
+    def titles(self, response):
+        return [e.title for e in response.context["events"]] + [e.title for e in response.context["on_now"]]
+
+    def test_free_only_shows_price_zero(self):
+        response = self.get({"price": "free"})
+        self.assertEqual(
+            sorted(self.titles(response)),
+            sorted(["Free Show", "Hamburg Free Show", "Free Exhibition"]),
+        )
+        self.assertNotContains(response, "Cheap Show")
+        self.assertNotContains(response, "Unknown Price Show")
+
+    def test_up_to_ten(self):
+        response = self.get({"price": "10"})
+        self.assertEqual(
+            sorted(self.titles(response)),
+            sorted(["Free Show", "Cheap Show", "Ten Euro Show", "Hamburg Free Show", "Free Exhibition"]),
+        )
+        self.assertNotContains(response, "Ten Fifty Show")
+
+    def test_up_to_twenty_five(self):
+        response = self.get({"price": "25"})
+        self.assertIn("Twenty Five Show", self.titles(response))
+        self.assertNotIn("Twenty Six Show", self.titles(response))
+        self.assertNotIn("Unknown Price Show", self.titles(response))
+
+    def test_unknown_price_is_ignored(self):
+        response = self.get({"price": "50"})
+        self.assertEqual(sorted(self.titles(response)), sorted(self.titles(self.get())))
+
+    def test_combines_with_city_and_category(self):
+        response = self.get({"price": "free", "city": "berlin", "category": "music"})
+        self.assertEqual(sorted(self.titles(response)), sorted(["Free Show"]))
+
+    def test_no_price_filter_shows_null_prices(self):
+        self.assertIn("Unknown Price Show", self.titles(self.get()))
+
+    def test_price_chips_keep_other_filters(self):
+        response = self.get({"price": "free", "category": "music"})
+        chips = {c["label"]: c for c in response.context["price_chips"]}
+        self.assertEqual(chips["Any price"]["href"], "?category=music")
+        self.assertEqual(chips["Up to €10"]["href"], "?category=music&price=10")
+        self.assertTrue(chips["Free"]["active"])
+
+    def test_help_text_and_empty_message(self):
+        response = self.get({"price": "free"})
+        self.assertContains(response, "Events without a listed price are hidden while a price filter is on.")
+        self.assertNotContains(self.get(), "Events without a listed price are hidden while a price filter is on.")
+        response = self.get({"price": "free", "city": "hamburg", "category": "exhibition"})
+        self.assertContains(response, "Nothing coming up for this price.")
+        self.assertContains(response, "Clear the price")
+        self.assertContains(response, 'href="/whats-on/?city=hamburg&amp;category=exhibition"')
+
+
 class SubmissionTests(TestCase):
     @classmethod
     def setUpTestData(cls):

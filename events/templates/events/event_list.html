@@ -19,11 +19,14 @@
   {% if current_district %}<input type="hidden" name="district" value="{{ current_district }}">{% endif %}
   {% if current_when %}<input type="hidden" name="when" value="{{ current_when }}">{% endif %}
   {% if current_date %}<input type="hidden" name="date" value="{{ current_date }}">{% endif %}
+  {% if current_price %}<input type="hidden" name="price" value="{{ current_price }}">{% endif %}
   <button type="submit" class="button">Search</button>
 </form>
 
 {% include "events/_chips.html" with chips=category_chips label="Filter by kind of event" %}
 {% include "events/_chips.html" with chips=when_chips label="Filter by date" %}
+{% include "events/_chips.html" with chips=price_chips label="Filter by price" %}
+{% if current_price %}<p class="help">Events without a listed price are hidden while a price filter is on.</p>{% endif %}
 {% if city_chips %}{% include "events/_chips.html" with chips=city_chips label="Filter by city" %}{% endif %}
 {% if current_city %}{% include "events/_chips.html" with chips=district_chips label="Filter by district" %}{% endif %}
 
@@ -33,6 +36,7 @@
   {% if current_city %}<input type="hidden" name="city" value="{{ current_city.slug }}">{% endif %}
   {% if current_category %}<input type="hidden" name="category" value="{{ current_category.slug }}">{% endif %}
   {% if current_district %}<input type="hidden" name="district" value="{{ current_district }}">{% endif %}
+  {% if current_price %}<input type="hidden" name="price" value="{{ current_price }}">{% endif %}
   <button type="submit" class="button">Go</button>
 </form>
 
@@ -59,6 +63,8 @@
     <p class="empty">Nothing on in this period. <a href="{{ clear_date_url }}">Clear the date</a></p>
     {% elif q %}
     <p class="empty">Nothing found for “{{ q }}”. <a href="{{ clear_search_url }}">Clear search</a></p>
+    {% elif price_active %}
+    <p class="empty">Nothing coming up for this price. <a href="{{ clear_price_url }}">Clear the price</a></p>
     {% else %}
     <p class="empty">Nothing coming up{% if current_category %} in {{ current_category.name|lower }}{% endif %}{% if current_district %} in {{ current_district }}{% elif current_city %} in {{ current_city.name }}{% endif %}.</p>
     {% endif %}
