@@ -89,6 +89,13 @@ def _date_period(request, now):
     return start, end, None
 
 
+PRICE_FILTERS = {
+    "free": {"price": 0},
+    "10": {"price__lte": 10},
+    "25": {"price__lte": 25},
+}
+
+
 def event_list(request):
     events = Event.objects.on_now_or_later().select_related("venue__city", "category")
     cities = City.objects.all()
@@ -107,6 +114,12 @@ def event_list(request):
     district = request.GET.get("district", "")
     if district:
         events = events.filter(venue__district=district)
+
+    price = request.GET.get("price", "")
+    if price in PRICE_FILTERS:
+        events = events.filter(**PRICE_FILTERS[price])
+    else:
+        price = ""
 
     q = request.GET.get("q", "").strip()[:100]
     if q:
@@ -130,6 +143,9 @@ def event_list(request):
     query.pop("when", None)
     query.pop("date", None)
     clear_date_url = f"{request.path}?{query.urlencode()}" if query else request.path
+    query = request.GET.copy()
+    query.pop("price", None)
+    clear_price_url = f"{request.path}?{query.urlencode()}" if query else request.path
     requested_when = request.GET.get("when", "")
     current_when = requested_when if requested_when in ("today", "weekend", "week") and not day else ""
     when_chips = _chips(
@@ -153,7 +169,13 @@ def event_list(request):
             "q": q,
             "clear_search_url": clear_search_url,
             "clear_date_url": clear_date_url,
+            "clear_price_url": clear_price_url,
             "period_active": begin is not None,
+            "price_active": bool(price),
+            "current_price": price,
+            "price_chips": _chips(
+                request, "price", [("free", "Free"), ("10", "Up to €10"), ("25", "Up to €25")], "Any price"
+            ),
             "current_date": day.strftime("%Y-%m-%d") if day else "",
             "current_when": current_when,
             "when_chips": when_chips,
