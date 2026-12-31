@@ -49,6 +49,15 @@ class User(AbstractUser):
         default=False,
         help_text="Let anyone with the link see what you watch, read, play and listen to, with your scores.",
     )
+    home_city = models.ForeignKey(
+        "events.City",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        verbose_name="Home city",
+        help_text="Your agenda and the week page open on this city. You can still pick another city with the filters.",
+    )
     # A secret for the calendar feed, media server webhooks and the API. Made on first use.
     api_token = models.CharField(max_length=64, blank=True, db_index=True, editable=False)
 
