@@ -21,7 +21,7 @@
 <section class="month month-live">
   <h2 class="month-heading">Saved <span class="muted">live</span></h2>
   <ul class="rows">
-    {% for event in saved %}{% include "events/_event_row.html" %}
+    {% for event in saved %}{% include "events/_event_row.html" with skip_saved=True %}
     {% empty %}<li class="empty">Nothing saved yet. Open an event and press Save to keep it here.</li>{% endfor %}
   </ul>
 </section>
