@@ -1,4 +1,4 @@
-<li class="row">
+{% load row_marks %}<li class="row">
   <div class="row-date">
     {% if event.is_running %}
       <span class="weekday">until</span>
@@ -16,6 +16,6 @@
   </div>
   <div class="row-end">
     {% if event.price is not None %}<span class="row-meta">€{{ event.price|floatformat:"-2" }}</span>{% endif %}
-
+    {% row_marks event skip_saved=skip_saved as mark %}{% if mark %}<span class="row-meta">{{ mark }}</span>{% endif %}
   </div>
 </li>

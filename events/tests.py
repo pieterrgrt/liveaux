@@ -3,7 +3,9 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.core import mail
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -99,6 +101,75 @@ class FanTests(TestCase):
         url = reverse("events:toggle_save", args=[self.event.pk])
         response = self.client.post(url, {"next": "//evil.example.com/"})
         self.assertRedirects(response, self.event.get_absolute_url())
+
+
+class RowMarksTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.fan = User.objects.create_user("marks@example.com", "pw")
+        cls.other = User.objects.create_user("othermarks@example.com", "pw")
+        cls.venue = Venue.objects.create(city=berlin(), name="SO36")
+        now = timezone.now()
+        cls.plain = Event.objects.create(category=music(), title="Plain", venue=cls.venue, starts_at=now + timedelta(days=2))
+        cls.saved = Event.objects.create(category=music(), title="Saved one", venue=cls.venue, starts_at=now + timedelta(days=3))
+        cls.logged = Event.objects.create(category=music(), title="Logged one", venue=cls.venue, starts_at=now + timedelta(days=4))
+        cls.both = Event.objects.create(category=music(), title="Both", venue=cls.venue, starts_at=now + timedelta(days=5))
+        cls.saved.saved_by.add(cls.fan)
+        LogEntry.objects.create(user=cls.fan, event=cls.logged)
+        cls.both.saved_by.add(cls.fan)
+        LogEntry.objects.create(user=cls.fan, event=cls.both)
+        # Someone else's marks don't show for this fan.
+        cls.plain.saved_by.add(cls.other)
+        LogEntry.objects.create(user=cls.other, event=cls.plain)
+
+    def test_agenda_shows_saved_logged_and_both(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("events:event_list"))
+        body = response.content.decode()
+        # Plain is saved and logged by someone else, so it gets no label.
+        self.assertContains(response, "Plain")
+        self.assertEqual(body.count('<span class="row-meta">Saved</span>'), 1)
+        self.assertEqual(body.count('<span class="row-meta">You were there</span>'), 2)
+
+    def test_dashboard_saved_list_does_not_repeat_saved_label(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("accounts:dashboard"))
+        self.assertNotContains(response, '<span class="row-meta">Saved</span>', html=False)
+        # "You were there" still shows where it applies, also in the saved list.
+        self.assertContains(response, '<span class="row-meta">You were there</span>', html=False)
+
+    def test_anonymous_sees_no_labels_and_no_label_queries(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("events:event_list"))
+        self.assertNotContains(response, '<span class="row-meta">Saved</span>', html=False)
+        self.assertNotContains(response, '<span class="row-meta">You were there</span>', html=False)
+        self.assertEqual([q for q in queries.captured_queries if self._is_label_query(q)], [])
+
+    @staticmethod
+    def _is_label_query(query):
+        sql = query["sql"]
+        return "events_event_saved_by" in sql or "logbook_logentry" in sql
+
+    def test_label_queries_are_constant_with_many_rows(self):
+        now = timezone.now()
+        for n in range(12):
+            Event.objects.create(
+                category=music(), title=f"Extra {n}", venue=self.venue, starts_at=now + timedelta(days=10 + n)
+            )
+        self.client.force_login(self.fan)
+        with CaptureQueriesContext(connection) as many:
+            response = self.client.get(reverse("events:event_list"))
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertEqual(body.count('<span class="row-meta">Saved</span>'), 1)
+        self.assertEqual(body.count('<span class="row-meta">You were there</span>'), 2)
+        label_queries = [q for q in many.captured_queries if self._is_label_query(q)]
+        self.assertEqual(len(label_queries), 2)
+        with CaptureQueriesContext(connection) as few:
+            self.client.get(reverse("events:event_list"), {"q": "Extra 0"})
+        # The full agenda and a single-row result cost the same number of queries.
+        with self.assertNumQueries(len(few)):
+            self.client.get(reverse("events:event_list"))
 
 
 class VisitsTests(TestCase):
