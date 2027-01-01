@@ -41,6 +41,49 @@
 {% include "logbook/_stats.html" %}
 {% include "logbook/_stats_blocks.html" with best_heading=year %}
 
+{% if stats.calendar_months %}
+<section class="month">
+  <h2 class="month-heading">Calendar</h2>
+  <div class="year-calendar">
+    {% for month in stats.calendar_months %}
+      <table class="calendar-month">
+        <caption>{{ month.name }}</caption>
+        <thead>
+          <tr>
+            <th scope="col"><abbr title="Monday">Mo</abbr></th>
+            <th scope="col"><abbr title="Tuesday">Tu</abbr></th>
+            <th scope="col"><abbr title="Wednesday">We</abbr></th>
+            <th scope="col"><abbr title="Thursday">Th</abbr></th>
+            <th scope="col"><abbr title="Friday">Fr</abbr></th>
+            <th scope="col"><abbr title="Saturday">Sa</abbr></th>
+            <th scope="col"><abbr title="Sunday">Su</abbr></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for week in month.weeks %}
+            <tr>
+              {% for cell in week %}
+                {% if cell %}
+                  <td{% if cell.has_log %} class="has-log" title="{{ cell.label }}"{% endif %}>
+                    {% if cell.has_log %}
+                      <span class="calendar-day" aria-hidden="true">{{ cell.day }}</span><span class="visually-hidden">{{ cell.label }}</span><span class="calendar-dot" aria-hidden="true"></span>
+                    {% else %}
+                      {{ cell.day }}
+                    {% endif %}
+                  </td>
+                {% else %}
+                  <td class="calendar-empty" aria-hidden="true"></td>
+                {% endif %}
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 <section class="month">
   <h2 class="month-heading">Everything</h2>
   <ul class="rows">
