@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block title %}Saved — liveaux{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <h1>Saved</h1>
+</header>
+
+{% if not coming_up and not past %}
+  <p class="empty">Nothing saved yet.</p>
+{% else %}
+  <section class="month">
+    <h2 class="month-heading">Coming up</h2>
+    <ul class="rows">
+      {% for event in coming_up %}{% include "events/_event_row.html" with skip_saved=True %}
+      {% empty %}<li class="empty">Nothing coming up.</li>{% endfor %}
+    </ul>
+  </section>
+
+  <section class="month">
+    <h2 class="month-heading">Past</h2>
+    <ul class="rows">
+      {% for event in past %}{% include "events/_event_row.html" with skip_saved=True show_attended=True %}
+      {% empty %}<li class="empty">Nothing from before.</li>{% endfor %}
+    </ul>
+  </section>
+{% endif %}
+
+<section class="month">
+  <h2 class="month-heading">Calendar feed</h2>
+  <input class="copy-field" type="text" readonly value="{{ feed_url }}" aria-label="Calendar feed" onclick="this.select()">
+  <p class="help">Add this address to Apple Calendar or Google Calendar to see your saved events there. Anyone who has the link can see the events you saved.</p>
+</section>
+{% endblock %}

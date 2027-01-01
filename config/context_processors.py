@@ -12,6 +12,7 @@ NAV = {
         ("events:this_week", "This week", False),
         ("events:event_list", "What's on", False),
         ("logbook:mine", "Log", True),
+        ("events:saved_events", "Saved", True),
         ("events:submit_event", "Submit", True),
     ],
     "aux": [

@@ -1,10 +1,14 @@
+import binascii
+import json
 from datetime import datetime, time, timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.core import signing
 from django.core.mail import mail_admins
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -12,6 +16,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from library import ical
+from logbook.models import LogEntry
 from logbook.visits import visits_for
 
 from .forms import EventSubmissionForm
@@ -290,6 +295,74 @@ def event_ics(request, pk):
         ical.render_event(event, host=request.get_host()), content_type="text/calendar; charset=utf-8"
     )
     response["Content-Disposition"] = f'attachment; filename="liveaux-{event.pk}.ics"'
+    return response
+
+
+def saved_feed_salt(user):
+    """A password change makes old saved-event feed links stop working."""
+    return f"saved-feed:{user.password[-12:]}"
+
+
+def saved_feed_token(user):
+    return signing.dumps(user.pk, salt=saved_feed_salt(user))
+
+
+def _user_for_saved_feed(token):
+    # The salt depends on the user's password, so read the user id first and check the signature after.
+    try:
+        payload = token.rsplit(":", 2)[0]
+        pk = json.loads(signing.b64_decode(payload.encode()))
+    except (ValueError, TypeError, binascii.Error, UnicodeDecodeError):
+        raise Http404
+    if not isinstance(pk, int) or isinstance(pk, bool):
+        raise Http404
+    user = get_user_model().objects.filter(pk=pk, is_active=True).first()
+    if user is None:
+        raise Http404
+    try:
+        signed_pk = signing.loads(token, salt=saved_feed_salt(user))
+    except (signing.BadSignature, ValueError, TypeError):
+        raise Http404
+    if signed_pk != user.pk:
+        raise Http404
+    return user
+
+
+@login_required
+def saved_events(request):
+    user = request.user
+    saved = Event.objects.visible_to(user).filter(saved_by=user).select_related("venue", "category")
+    now = timezone.now()
+    current = Q(starts_at__gte=now) | Q(ends_at__gte=now)
+    coming_up = saved.filter(current).order_by("starts_at")
+    logged = LogEntry.objects.filter(user=user, event=OuterRef("pk"))
+    past = (
+        saved.exclude(current)
+        .annotate(is_logged=Exists(logged))
+        .order_by("-starts_at")[:50]
+    )
+    feed_url = request.build_absolute_uri(reverse("events:saved_feed", args=[saved_feed_token(user)]))
+    return render(
+        request,
+        "events/saved_events.html",
+        {"coming_up": coming_up, "past": past, "feed_url": feed_url},
+    )
+
+
+def saved_feed(request, token):
+    user = _user_for_saved_feed(token)
+    events = (
+        Event.objects.visible_to(user)
+        .filter(saved_by=user)
+        .on_now_or_later()
+        .select_related("venue__city")
+        .order_by("starts_at")
+    )
+    response = HttpResponse(
+        ical.render_events(events, host=request.get_host()), content_type="text/calendar; charset=utf-8"
+    )
+    response["Content-Disposition"] = 'inline; filename="liveaux-saved.ics"'
+    response["Cache-Control"] = "private, max-age=900"
     return response
 
 

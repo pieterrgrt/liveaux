@@ -80,18 +80,10 @@ def render(days, host):
     return _calendar(lines)
 
 
-def render_event(event, host):
-    """A calendar file for one event, to download from its page."""
-    now = _utc(timezone.now())
+def _event_lines(event, host, now):
     venue = event.venue
     location = ", ".join(part for part in (venue.name, venue.address, venue.city.name) if part)
-    lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//liveaux//events//EN",
-        "CALSCALE:GREGORIAN",
-    ]
-    lines += _vevent(
+    return _vevent(
         uid=f"event-{event.pk}@{host}",
         title=event.title,
         description=event.description[:500],
@@ -100,5 +92,33 @@ def render_event(event, host):
         event=event,
         location=location,
     )
+
+
+def render_event(event, host):
+    """A calendar file for one event, to download from its page."""
+    now = _utc(timezone.now())
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//liveaux//events//EN",
+        "CALSCALE:GREGORIAN",
+    ]
+    lines += _event_lines(event, host, now)
+    lines.append("END:VCALENDAR")
+    return _calendar(lines)
+
+
+def render_events(events, host):
+    """A calendar feed of events, each with the same UID as its own calendar file."""
+    now = _utc(timezone.now())
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//liveaux//events//EN",
+        "CALSCALE:GREGORIAN",
+        "X-WR-CALNAME:liveaux saved",
+    ]
+    for event in events:
+        lines += _event_lines(event, host, now)
     lines.append("END:VCALENDAR")
     return _calendar(lines)

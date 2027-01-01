@@ -1444,6 +1444,10 @@ main.narrow {
   margin-top: 16px;
 }
 
+.month .copy-field {
+  margin-top: 16px;
+}
+
 .error,
 .errorlist,
 .form-errors,

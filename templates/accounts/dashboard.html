@@ -19,7 +19,7 @@
 
 {# Live things first, then Aux; each heading's rule takes its side's colour. #}
 <section class="month month-live">
-  <h2 class="month-heading">Saved <span class="muted">live</span></h2>
+  <h2 class="month-heading">Saved <span class="muted">live</span><a class="more" href="{% url 'events:saved_events' %}">All saved</a></h2>
   <ul class="rows">
     {% for event in saved %}{% include "events/_event_row.html" with skip_saved=True %}
     {% empty %}<li class="empty">Nothing saved yet. Open an event and press Save to keep it here.</li>{% endfor %}

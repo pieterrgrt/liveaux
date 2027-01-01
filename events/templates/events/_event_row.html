@@ -17,5 +17,11 @@
   <div class="row-end">
     {% if event.price is not None %}<span class="row-meta">€{{ event.price|floatformat:"-2" }}</span>{% endif %}
     {% row_marks event skip_saved=skip_saved as mark %}{% if mark %}<span class="row-meta">{{ mark }}</span>{% endif %}
+    {% if show_attended and not event.is_logged %}
+    <form method="post" action="{% url 'logbook:attended' event.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="button button-small">I was there</button>
+    </form>
+    {% endif %}
   </div>
 </li>
