@@ -102,9 +102,25 @@
   }
   // ---- end Elsewhere -----------------------------------------------------------------------
 
+  // ---- Menus: keep the focused link in sight across a sideways-scrolling row ----------------
+  function keepFocusInView() {
+    document.addEventListener("focusin", function (event) {
+      var link = event.target && event.target.closest ? event.target.closest("a") : null;
+      if (!link) return;
+      var track = link.closest(".side-nav-track, .filters");
+      if (!track || track.scrollWidth <= track.clientWidth) return;
+      var box = track.getBoundingClientRect();
+      var rect = link.getBoundingClientRect();
+      if (rect.left < box.left) track.scrollLeft += rect.left - box.left - 8;
+      else if (rect.right > box.right) track.scrollLeft += rect.right - box.right + 8;
+    });
+  }
+  // ---- end menus ---------------------------------------------------------------------------
+
   function ready() {
     setUpShare();
     loadElsewhere();
+    keepFocusInView();
   }
 
   if (document.readyState === "loading") {

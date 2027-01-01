@@ -77,6 +77,31 @@ class RouteTests(TestCase):
         self.assertContains(self.client.get("/"), 'href="/terms/"')
 
 
+class AccessibilityTests(TestCase):
+    def test_pages_say_which_language_they_are_in(self):
+        self.assertContains(self.client.get("/"), '<html lang="en"', html=False)
+        self.assertContains(self.client.get(reverse("impressum")), '<section lang="de">', html=False)
+
+    def test_evening_slider_reads_the_time_before_the_script_runs(self):
+        response = self.client.get("/")
+        self.assertContains(response, 'aria-label="Time of the evening"')
+        self.assertContains(response, 'aria-valuetext="23:00, Live: A club night"')
+
+    def test_account_link_keeps_its_initial_out_of_the_visible_text(self):
+        from accounts.models import User
+
+        user = User.objects.create_user("demo@example.com", "pw")
+        self.client.force_login(user)
+        response = self.client.get("/")
+        self.assertContains(response, 'aria-label="demo@example.com, your account"')
+        self.assertContains(response, '<span class="avatar" aria-hidden="true" data-initial="D"></span>', html=False)
+
+    def test_skip_link_lands_on_the_content(self):
+        response = self.client.get("/")
+        self.assertContains(response, '<a class="skip" href="#content">Skip to the content</a>', html=False)
+        self.assertContains(response, '<main id="content" tabindex="-1"', html=False)
+
+
 class ErrorPageTests(TestCase):
     def test_missing_page(self):
         response = self.client.get("/nothing-here/")
