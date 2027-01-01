@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -1085,7 +1086,9 @@ class SavedEventsTests(TestCase):
     def test_page_shows_feed_url(self):
         self.client.force_login(self.fan)
         response = self.client.get(reverse("events:saved_events"))
-        self.assertContains(response, f"http://testserver{self._feed_url(self.fan)}")
+        match = re.search(r'value="http://testserver(/me/saved/calendar/[^"]+\.ics)"', response.content.decode())
+        self.assertIsNotNone(match)
+        self.assertEqual(self.client.get(match.group(1)).status_code, 200)
         self.assertContains(response, "Anyone who has the link can see the events you saved.")
 
     def test_dashboard_and_menu_link_to_saved(self):
