@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from django.core import mail
+from django.core import mail, signing
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -987,3 +987,143 @@ class EventIcsTests(TestCase):
         response = self.client.get(self.event.get_absolute_url())
         self.assertContains(response, "Add to calendar")
         self.assertContains(response, reverse("events:event_ics", args=[self.event.pk]))
+
+
+class SavedEventsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        now = timezone.now()
+        cls.fan = User.objects.create_user("saved@example.com", "a-long-password")
+        cls.other = User.objects.create_user("other-saved@example.com", "a-long-password")
+        cls.venue = Venue.objects.create(city=berlin(), name="SO36", address="Oranienstraße 190")
+        cls.soon = Event.objects.create(
+            category=music(), title="Soon Show", venue=cls.venue, starts_at=now + timedelta(days=2)
+        )
+        cls.later = Event.objects.create(
+            category=music(), title="Later Show", venue=cls.venue, starts_at=now + timedelta(days=4)
+        )
+        cls.past = Event.objects.create(
+            category=music(), title="Old Saved", venue=cls.venue, starts_at=now - timedelta(days=3)
+        )
+        cls.past_logged = Event.objects.create(
+            category=music(), title="Logged Before", venue=cls.venue, starts_at=now - timedelta(days=5)
+        )
+        cls.hidden = Event.objects.create(
+            category=music(),
+            title="Hidden Saved",
+            venue=cls.venue,
+            starts_at=now + timedelta(days=3),
+            is_hidden=True,
+        )
+        cls.other_event = Event.objects.create(
+            category=music(), title="Other Saved", venue=cls.venue, starts_at=now + timedelta(days=1)
+        )
+        cls.unsaved = Event.objects.create(
+            category=music(), title="Not Saved", venue=cls.venue, starts_at=now + timedelta(days=1)
+        )
+        for event in (cls.soon, cls.later, cls.past, cls.past_logged, cls.hidden):
+            event.saved_by.add(cls.fan)
+        cls.other_event.saved_by.add(cls.other)
+        LogEntry.objects.create(user=cls.fan, event=cls.past_logged)
+
+    def _token(self, user):
+        return signing.dumps(user.pk, salt=f"saved-feed:{user.password[-12:]}")
+
+    def _feed_url(self, user):
+        return reverse("events:saved_feed", args=[self._token(user)])
+
+    def test_page_needs_login(self):
+        page = reverse("events:saved_events")
+        response = self.client.get(page)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response["Location"])
+
+    def test_page_shows_coming_up_and_past(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("events:saved_events"))
+        body = response.content.decode()
+        self.assertContains(response, "Coming up")
+        self.assertContains(response, "Past")
+        self.assertContains(response, "Calendar feed")
+        self.assertContains(response, "Soon Show")
+        self.assertContains(response, "Later Show")
+        self.assertContains(response, "Old Saved")
+        self.assertContains(response, "Logged Before")
+        self.assertNotContains(response, "Hidden Saved")
+        self.assertNotContains(response, "Other Saved")
+        self.assertNotContains(response, "Not Saved")
+        # Coming up is ascending on date, past descending.
+        self.assertLess(body.index("Soon Show"), body.index("Later Show"))
+        self.assertLess(body.index("Old Saved"), body.index("Logged Before"))
+        # The button to log a past event shows only when it isn't in the log yet.
+        self.assertEqual(body.count(">I was there</button>"), 1)
+        self.assertContains(response, "You were there")
+
+    def test_past_shows_at_most_fifty_newest(self):
+        now = timezone.now()
+        for n in range(50):
+            event = Event.objects.create(
+                category=music(),
+                title=f"Older {n:02d}",
+                venue=self.venue,
+                starts_at=now - timedelta(days=10 + n),
+            )
+            event.saved_by.add(self.fan)
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("events:saved_events"))
+        self.assertContains(response, "Older 47")
+        self.assertNotContains(response, "Older 48")
+        self.assertNotContains(response, "Older 49")
+
+    def test_empty_page_has_one_plain_sentence(self):
+        user = User.objects.create_user("empty-saved@example.com", "a-long-password")
+        self.client.force_login(user)
+        response = self.client.get(reverse("events:saved_events"))
+        self.assertContains(response, "Nothing saved yet.")
+        self.assertContains(response, "Calendar feed")
+
+    def test_page_shows_feed_url(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("events:saved_events"))
+        self.assertContains(response, f"http://testserver{self._feed_url(self.fan)}")
+        self.assertContains(response, "Anyone who has the link can see the events you saved.")
+
+    def test_dashboard_and_menu_link_to_saved(self):
+        self.client.force_login(self.fan)
+        saved_url = reverse("events:saved_events")
+        dashboard = self.client.get(reverse("accounts:dashboard"))
+        self.assertContains(dashboard, f'href="{saved_url}"')
+        self.assertContains(dashboard, "All saved")
+        agenda = self.client.get(reverse("events:event_list"))
+        self.assertContains(agenda, f'href="{saved_url}"')
+
+    def test_feed_with_valid_token_lists_coming_saved_events(self):
+        self.client.logout()
+        response = self.client.get(self._feed_url(self.fan))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/calendar; charset=utf-8")
+        self.assertEqual(response["Cache-Control"], "private, max-age=900")
+        body = response.content.decode()
+        self.assertTrue(body.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertTrue(body.endswith("END:VCALENDAR\r\n"))
+        self.assertIn("SUMMARY:Soon Show", body)
+        self.assertIn("SUMMARY:Later Show", body)
+        self.assertIn(f"UID:event-{self.soon.pk}@testserver", body)
+        self.assertNotIn("SUMMARY:Old Saved", body)
+        self.assertNotIn("SUMMARY:Logged Before", body)
+        self.assertNotIn("SUMMARY:Hidden Saved", body)
+        self.assertNotIn("SUMMARY:Other Saved", body)
+        self.assertNotIn("SUMMARY:Not Saved", body)
+
+    def test_bad_tokens_are_404(self):
+        valid = self._token(self.fan)
+        for token in ("nonsense", valid + "x", signing.dumps(self.fan.pk, salt="saved-feed"), signing.dumps(999, salt="saved-feed:x")):
+            self.assertEqual(self.client.get(reverse("events:saved_feed", args=[token])).status_code, 404)
+
+    def test_password_change_invalidates_old_token(self):
+        old_url = self._feed_url(self.fan)
+        self.assertEqual(self.client.get(old_url).status_code, 200)
+        self.fan.set_password("a-new-password")
+        self.fan.save()
+        self.assertEqual(self.client.get(old_url).status_code, 404)
+        self.assertEqual(self.client.get(self._feed_url(self.fan)).status_code, 200)
