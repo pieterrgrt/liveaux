@@ -1817,6 +1817,79 @@ summary::-webkit-details-marker {
   text-align: center;
 }
 
+/* A year in days: one month grid per month, marked where something was logged. */
+
+.year-calendar {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 24px 16px;
+  padding-top: 16px;
+}
+
+.calendar-month {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-size: var(--small);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-month caption {
+  padding-bottom: 6px;
+  text-align: left;
+  font-weight: 500;
+}
+
+.calendar-month th {
+  padding: 0 0 2px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  text-align: center;
+}
+
+.calendar-month abbr {
+  text-decoration: none;
+}
+
+.calendar-month td {
+  position: relative;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--muted);
+  line-height: 22px;
+  text-align: center;
+}
+
+.calendar-month td.calendar-empty {
+  border-color: transparent;
+  background: transparent;
+}
+
+.calendar-month td.has-log {
+  background: var(--light);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.calendar-day {
+  display: inline-block;
+  line-height: 1;
+}
+
+.calendar-dot {
+  display: block;
+  width: 3px;
+  height: 3px;
+  margin: 2px auto 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 .hbars {
   margin: 0;
   padding: 16px 0 0;

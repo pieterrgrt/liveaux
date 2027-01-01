@@ -1,6 +1,6 @@
 import calendar
 from collections import Counter
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -449,6 +449,44 @@ def _seen_more_than_once(entries):
     return [(names[key], count) for key, count in titles.most_common(5) if count > 1]
 
 
+def _calendar_months(entries):
+    """Twelve month grids with the number of log entries on each day of the year."""
+    year = entries[0].year
+    counts = Counter()
+    for entry in entries:
+        start = entry.day
+        if not start:
+            continue
+        end = entry.date_end if entry.date_end and entry.date_end >= start else start
+        day = start
+        while day <= end:
+            if day.year == year:
+                counts[day] += 1
+            day += timedelta(days=1)
+    weeks_in_month = calendar.Calendar(firstweekday=0)
+    months = []
+    for month in range(1, 13):
+        name = calendar.month_name[month]
+        weeks = []
+        for week in weeks_in_month.monthdayscalendar(year, month):
+            cells = []
+            for number in week:
+                if number == 0:
+                    cells.append(None)
+                    continue
+                count = counts[date(year, month, number)]
+                cell = {
+                    "day": number,
+                    "count": count,
+                    "has_log": count > 0,
+                    "label": f"{number} {name}: {count} {'entry' if count == 1 else 'entries'}",
+                }
+                cells.append(cell)
+            weeks.append(cells)
+        months.append({"number": month, "name": name, "weeks": weeks})
+    return months
+
+
 def year_stats(entries, earlier=(), all_years=False):
     """Numbers for a year overview. `entries` are LogEntry objects from one year, `earlier` those from the years before.
 
@@ -498,6 +536,7 @@ def year_stats(entries, earlier=(), all_years=False):
             }
             for m in range(1, 13)
         ],
+        "calendar_months": [] if all_years or not entries else _calendar_months(entries),
         "previous": _compared(entries, before) if before and not all_years else None,
         "new_venues": _new_venues(entries, earlier),
         "ratings": sorted(Counter(ratings).items(), reverse=True) if len(ratings) >= 3 else [],
