@@ -974,6 +974,78 @@ class YearTests(TestCase):
         self.client.force_login(self.fan)
         self.assertContains(self.client.get(reverse("logbook:my_year", args=[2010])), "Nothing logged in 2010")
 
+    def test_year_calendar_marks_logged_days(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        stats = response.context["stats"]
+        self.assertEqual(len(stats["calendar_months"]), 12)
+        self.assertEqual([m["name"] for m in stats["calendar_months"][:3]], ["January", "February", "March"])
+        months = stats["calendar_months"]
+        marked = {
+            (month["number"], cell["day"]): cell["count"]
+            for month in months
+            for week in month["weeks"]
+            for cell in week
+            if cell and cell["has_log"]
+        }
+        self.assertEqual(marked, {(3, 1): 1, (3, 20): 1, (7, 4): 1, (12, 31): 1})
+        # A Monday-first calendar: March 2025 starts on Saturday, so the first row has five empty days.
+        self.assertEqual(months[2]["weeks"][0][:5], [None] * 5)
+        self.assertEqual(months[2]["weeks"][0][5]["day"], 1)
+        self.assertContains(response, '<h2 class="month-heading">Calendar</h2>')
+        self.assertEqual(response.content.count(b'<table class="calendar-month">'), 12)
+        self.assertContains(response, "<caption>March</caption>")
+        self.assertContains(response, 'title="1 March: 1 entry"')
+        self.assertContains(response, 'class="has-log" title="20 March: 1 entry"')
+        self.assertContains(response, 'title="31 December: 1 entry"')
+
+    def test_year_calendar_marks_every_day_of_a_multiday_entry(self):
+        LogEntry.objects.create(user=self.fan, title="Festival", date=date(2025, 8, 12), date_end=date(2025, 8, 14))
+        LogEntry.objects.create(user=self.fan, title="Between", date=date(2025, 8, 13))
+        LogEntry.objects.create(user=self.fan, title="Countdown", date=date(2025, 12, 31), date_end=date(2026, 1, 2))
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2025]))
+        august = response.context["stats"]["calendar_months"][7]
+        marked = {
+            cell["day"]: cell["count"]
+            for week in august["weeks"]
+            for cell in week
+            if cell and cell["has_log"]
+        }
+        self.assertEqual(marked, {12: 1, 13: 2, 14: 1})
+        self.assertContains(response, 'title="12 August: 1 entry"')
+        self.assertContains(response, 'title="13 August: 2 entries"')
+        self.assertContains(response, 'title="14 August: 1 entry"')
+        # The part after New Year is not in the 2025 calendar.
+        self.assertNotContains(response, "1 January: 1 entry")
+        self.assertNotContains(response, "2 January: 1 entry")
+
+    def test_year_calendar_absent_without_entries(self):
+        self.client.force_login(self.fan)
+        response = self.client.get(reverse("logbook:my_year", args=[2010]))
+        self.assertEqual(response.context["stats"]["calendar_months"], [])
+        self.assertNotContains(response, "Calendar")
+
+    def test_public_year_calendar_leaves_hidden_events_out(self):
+        hidden = Event.objects.create(
+            category=music(), title="Hidden", venue=Venue.objects.get(name="SO36"), starts_at=local(2025, 6, 1, 20), is_hidden=True
+        )
+        LogEntry.objects.create(user=self.fan, event=hidden)
+        self.fan.log_is_public = True
+        self.fan.save()
+        self.client.logout()
+        response = self.client.get(reverse("logbook:public_year", args=[self.fan.pk, 2025]))
+        june = response.context["stats"]["calendar_months"][5]
+        marked = {
+            cell["day"]
+            for week in june["weeks"]
+            for cell in week
+            if cell and cell["has_log"]
+        }
+        self.assertEqual(marked, set())
+        self.assertNotContains(response, "1 June:")
+        self.assertContains(response, 'title="1 March: 1 entry"')
+
     def test_public_year(self):
         self.fan.log_is_public = True
         self.fan.save()
