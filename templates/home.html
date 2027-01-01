@@ -24,7 +24,7 @@
       {% endfor %}
     </ol>
     <div class="evening-slider">
-      <input type="range" min="0" max="660" step="5" value="300" aria-label="Time of the evening">
+      <input type="range" min="0" max="660" step="5" value="300" aria-label="Time of the evening" aria-valuetext="{{ evening_now.time }}:00, {{ evening_now.side|capfirst }}: {{ evening_now.what }}">
       <div class="evening-ends" aria-hidden="true"><span>18:00</span><span>05:00</span></div>
     </div>
   </div>

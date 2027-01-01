@@ -44,8 +44,10 @@ def home(request):
     """The front page: an evening to slide through, then this week's agenda and your log."""
     now = timezone.now()
     week = _week()
+    evening = [{"time": time, "side": side, "what": what, "now": time == "23"} for time, side, what in EVENING]
     context = {
-        "evening": [{"time": time, "side": side, "what": what, "now": time == "23"} for time, side, what in EVENING],
+        "evening": evening,
+        "evening_now": next(hour for hour in evening if hour["now"]),
         "event_count": week.count(),
         "events": week.filter(Q(starts_at__gte=now) | Q(ends_at__gte=now))[:4],
     }
